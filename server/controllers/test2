@@ -1,0 +1,69 @@
+body details: {
+  type: 'PICKUP',
+  datePickup: '2025-10-11',
+  timePickup: '09:00',
+  vehicleType: 'SCOOTER',
+  address: 'Saint-Louis-Nord, Saint-Louis, Senegal',
+  receiver: {
+    firstname: 'Cheikh',
+    lastname: 'Ndiayefh',
+    phoneNumber: '+221770004444',
+    email: 'clientddcdcdcd4@example.com',
+    address: 'Saint-Louis-Nord, Saint-Louis, Senegal',
+    specificationAddress: 'Saint-Louis-Nord, Saint-Louis, Senegal'
+  },
+  parcels: [
+    {
+      identity_of_pickup_address: [Object],
+      packageSize: 'STANDARD',
+      description: 'Produit',
+      additionalInfo: 'N/A',
+      Reference: 'b19906f8-f7ac-4c6e-9810-fc988908d24a',
+      price: 0,
+      amountCollect: 0,
+      isFromAPI: true
+    },
+    {
+      identity_of_pickup_address: [Object],
+      packageSize: 'STANDARD',
+      description: 'Produit',
+      additionalInfo: 'N/A',
+      Reference: '3ee5a35d-7794-4453-9dc8-b65c34624dad',
+      price: 0,
+      amountCollect: 0,
+      isFromAPI: true
+    }
+  ]
+}
+body parcels: [
+  {
+    identity_of_pickup_address: {
+      address_pickup: 'Dakar-Plateau, Dakar, Senegal',
+      firstname: 'Amadou',
+      lastname: 'Keita',
+      phoneNumber: '221770001111'
+    },
+    packageSize: 'STANDARD',
+    description: 'Produit',
+    additionalInfo: 'N/A',
+    Reference: 'b19906f8-f7ac-4c6e-9810-fc988908d24a',
+    price: 0,
+    amountCollect: 0,
+    isFromAPI: true
+  },
+  {
+    identity_of_pickup_address: {
+      address_pickup: 'Dakar-Plateau, Dakar, Senegal',
+      firstname: 'Amadou',
+      lastname: 'Keita',
+      phoneNumber: '221770001111'
+    },
+    packageSize: 'STANDARD',
+    description: 'Produit',
+    additionalInfo: 'N/A',
+    Reference: '3ee5a35d-7794-4453-9dc8-b65c34624dad',
+    price: 0,
+    amountCollect: 0,
+    isFromAPI: true
+  }
+]

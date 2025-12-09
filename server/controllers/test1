@@ -1,0 +1,70 @@
+body pour tache:  {
+  type: 'PICKUP',
+  datePickup: '2025-10-15',
+  timePickup: '06:50',
+  vehicleType: 'SCOOTER',
+  address: 'Dakar, Senegal',
+  receiver: {
+    firstname: 'shsjs',
+    lastname: 'sssjsa',
+    phoneNumber: '+221727620290',
+    email: 'vendeur8990@example.com',
+    entreprise: '',
+    address: 'Dakar-Plateau, Dakar, Sénégal',
+    specificationAddress: 'Dakar-Plateau, Dakar, Sénégal'
+  },
+  parcels: [
+    {
+      identity_of_pickup_address: [Object],
+      packageSize: 'XXL',
+      description: 'Telephone avance 4K Ultra HD, HDMI, USB, Smart TV intégré.',
+      additionalInfo: 'N/A',
+      Reference: 'CMD-34f16658-68cc-4998-9b8e-e01e49b43c1c',
+      price: 1200,
+      amountCollect: 6000,
+      isFromAPI: true
+    },
+    {
+      identity_of_pickup_address: [Object],
+      packageSize: 'XXL',
+      description: 'Chemise en coton, taille M',
+      additionalInfo: 'N/A',
+      Reference: 'CMD-34f16658-68cc-4998-9b8e-e01e49b43c1c',
+      price: 800,
+      amountCollect: 2400,
+      isFromAPI: true
+    }
+  ]
+}
+body pour parcels :  [
+  {
+    identity_of_pickup_address: {
+      address_pickup: 'Dakar, Senegal',
+      firstname: 'Pierre',
+      lastname: 'Dakar Aly',
+      phoneNumber: '+221778093090'
+    },
+    packageSize: 'XXL',
+    description: 'Telephone avance 4K Ultra HD, HDMI, USB, Smart TV intégré.',
+    additionalInfo: 'N/A',
+    Reference: 'CMD-34f16658-68cc-4998-9b8e-e01e49b43c1c',
+    price: 1200,
+    amountCollect: 6000,
+    isFromAPI: true
+  },
+  {
+    identity_of_pickup_address: {
+      address_pickup: 'Dakar, Senegal',
+      firstname: 'Pierre',
+      lastname: 'Dakar Aly',
+      phoneNumber: '+221778093090'
+    },
+    packageSize: 'XXL',
+    description: 'Chemise en coton, taille M',
+    additionalInfo: 'N/A',
+    Reference: 'CMD-34f16658-68cc-4998-9b8e-e01e49b43c1c',
+    price: 800,
+    amountCollect: 2400,
+    isFromAPI: true
+  }
+]
