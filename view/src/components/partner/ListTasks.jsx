@@ -48,7 +48,7 @@ Statut : ${task.statut}`
     );
   };
 
-  return (
+return (
     <div className="flex flex-col gap-2 items-center">
       <button
         onClick={voirTache}
@@ -60,11 +60,17 @@ Statut : ${task.statut}`
       <select
         value={selectedStatus}
         onChange={handleStatusChange}
-        disabled={loading}
-        className="border border-gray-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-sky-500"
+        // Désactivé si chargement OU si le statut est déjà final/bloqué
+        disabled={loading || ["delivered", "cancelled", "refused"].includes(selectedStatus)}
+        className={`border border-gray-300 rounded px-2 py-1 text-sm focus:ring-2 focus:ring-sky-500 ${
+          ["delivered", "cancelled", "refused"].includes(selectedStatus) ? "bg-gray-100 cursor-not-allowed" : "bg-white"
+        }`}
       >
-        <option value="waiting">🕓 En attente</option>
-        <option value="success">✅ Livrée</option>
+        <option value="pending">🕓 En attente</option>
+        <option value="accepted">🤝 Acceptée</option>
+        <option value="refused">👎 Refusée</option>
+        <option value="picked_up">📦 Récupérée</option>
+        <option value="delivered">✅ Livrée</option>
         <option value="failed">❌ Échouée</option>
         <option value="cancelled">🚫 Annulée</option>
       </select>
@@ -126,34 +132,53 @@ const TaskList = () => {
     setFilteredTasks(filtered);
   };
 
-  const columns = [
-    { name: "N°", selector: (row) => row.sno, width: "60px" },
-    { name: "Client", selector: (row) => row.nom_client, sortable: true },
-    { name: "Téléphone", selector: (row) => row.telephone_client },
-    { name: "Partenaire", selector: (row) => row.nom_partner },
-    {
-      name: "Statut",
-      selector: (row) => row.statut,
-      cell: (row) => (
+const columns = [
+  { name: "N°", selector: (row) => row.sno, width: "60px" },
+  { name: "Client", selector: (row) => row.nom_client, sortable: true },
+  { name: "Téléphone", selector: (row) => row.telephone_client },
+  { name: "Partenaire", selector: (row) => row.nom_partner },
+  {
+    name: "Statut",
+    selector: (row) => row.statut,
+    cell: (row) => {
+      // Mapping des couleurs par statut
+      const statusStyles = {
+        pending: "bg-yellow-500",    // En attente
+        accepted: "bg-blue-500",     // Accepté par livreur
+        refused: "bg-orange-600",    // Refusé par livreur
+        picked_up: "bg-indigo-500",  // En cours de transport
+        delivered: "bg-green-500",   // Livré
+        failed: "bg-red-600",        // Échec
+        cancelled: "bg-gray-500",    // Annulé
+      };
+
+      // Mapping des labels pour l'affichage (optionnel)
+      const statusLabels = {
+        pending: "En attente",
+        accepted: "Acceptée",
+        refused: "Refusée",
+        picked_up: "Récupérée",
+        delivered: "Livrée",
+        failed: "Échouée",
+        cancelled: "Annulée",
+      };
+
+      return (
         <span
-          className={`px-2 py-1 rounded text-white ${
-            row.statut === "waiting"
-              ? "bg-yellow-500"
-              : row.statut === "success"
-              ? "bg-green-500"
-              : row.statut === "failed"
-              ? "bg-red-500"
-              : "bg-gray-400"
+          className={`px-2 py-1 rounded text-xs font-medium text-white ${
+            statusStyles[row.statut] || "bg-gray-400"
           }`}
         >
-          {row.statut}
+          {statusLabels[row.statut] || row.statut}
         </span>
-      ),
+      );
     },
-    { name: "Référence", selector: (row) => row.reference },
-    { name: "Date", selector: (row) => row.date },
-    { name: "Actions", cell: (row) => row.action },
-  ];
+    sortable: true,
+  },
+  { name: "Référence", selector: (row) => row.reference },
+  { name: "Date", selector: (row) => row.date },
+  { name: "Actions", cell: (row) => row.action },
+];
 
   return (
     <div className="font-outfit p-5">

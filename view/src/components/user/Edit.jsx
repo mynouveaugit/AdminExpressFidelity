@@ -109,30 +109,37 @@ useEffect(() => {
   // 📌 Soumission
  // 📌 Soumission
 const handleSubmit = async (e) => {
-  e.preventDefault();
+
+e.preventDefault();
   setLoading(true);
 
   const data = new FormData();
 
-  // On boucle sur les champs
   Object.keys(formData).forEach((key) => {
-    if (formData[key] !== null && key !== "can_pickup" && key !== "can_receive") {
-      // ⚡️ Si c'est vide (""), on ne l'ajoute pas → le backend garde l'ancien
+    // Ne pas inclure les détails imbriqués ou les champs spécifiques manuellement ici
+    if (formData[key] !== null && key !== "can_pickup" && key !== "can_receive" && key !== "details") {
       if (formData[key] !== "") {
         data.append(key, formData[key]);
       }
     }
   });
 
-  if (formData.role === "agency") {
+  // ✅ AJOUT : Position pour Agency ET Delivery
+  if (formData.role === "agency" || formData.role === "delivery") {
     if (position) {
       data.append("latitude", position[0]);
       data.append("longitude", position[1]);
     }
+  }
+
+  if (formData.role === "agency") {
     data.append("can_pickup", formData.can_pickup ? "true" : "false");
     data.append("can_receive", formData.can_receive ? "true" : "false");
   }
 
+
+
+ 
   try {
     const res = await axios.put(
       `http://localhost:3000/api/users/update/${id}`,
@@ -327,25 +334,29 @@ const handleSubmit = async (e) => {
                 Peut recevoir
               </label>
 
-              <p className="col-span-2 text-gray-500 text-sm">
-                Cliquez sur la carte pour définir/modifier la position (latitude / longitude).
-              </p>
-            </div>
-
-            <div className="w-full mt-4">
-              <MapContainer
-                center={position || [14.4974, -14.4524]}
-                zoom={position ? 13 : 6}
-                style={{ height: "400px", width: "100%", borderRadius: "8px" }}
-              >
-                <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                <MapClickHandler onClick={(latlng) => setPosition([latlng.lat, latlng.lng])} />
-                {position && <Marker position={position}></Marker>}
-              </MapContainer>
             </div>
           </>
         )}
-
+{(formData.role === "agency" || formData.role === "delivery") && (
+  <>
+    <div className="mt-4">
+      <p className="text-gray-600 text-sm mb-2 font-semibold">
+        📍 {formData.role === "delivery" ? "Zone de départ du livreur" : "Localisation de l'agence"}
+      </p>
+    </div>
+    <div className="w-full mt-4">
+      <MapContainer
+        center={position || [14.4974, -14.4524]}
+        zoom={position ? 15 : 6}
+        style={{ height: "350px", width: "100%", borderRadius: "8px", border: "2px solid #bae6fd" }}
+      >
+        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
+        <MapClickHandler onClick={(latlng) => setPosition([latlng.lat, latlng.lng])} />
+        {position && <Marker position={position}></Marker>}
+      </MapContainer>
+    </div>
+  </>
+)}
 
         <button
           type="submit"

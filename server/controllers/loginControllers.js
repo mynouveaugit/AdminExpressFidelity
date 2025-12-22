@@ -11,7 +11,7 @@ const login = async (req, res) => {
   try {
     const { identifier, password } = req.body;
    
-
+console.log('Données reçues pour login:', req.body);
     if (!identifier || !password) {
       return res.status(400).json({ success: false, message: 'Email/Numéro et mot de passe requis' });
     }

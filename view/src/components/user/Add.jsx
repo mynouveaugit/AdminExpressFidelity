@@ -129,7 +129,6 @@ const handleSubmit = async (e) => {
   }
 
 
-
   try {
     const res = await axios.post("http://localhost:3000/api/users/add", data, {
       headers: { "Content-Type": "multipart/form-data" }
@@ -297,21 +296,7 @@ const handleSubmit = async (e) => {
       Cliquez sur la carte pour définir la position (latitude / longitude).
     </p>
   </div>
-    <div className="w-full mt-4">
-  <MapContainer
-    center={[14.4974, -14.4524]}
-    zoom={6}
-    style={{ height: "400px", width: "100%", borderRadius: "8px" }}
-  >
-    <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
 
-    {/* Gère le clic sur la carte */}
-    <MapClickHandler onClick={(latlng) => setPosition([latlng.lat, latlng.lng])} />
-
-    {/* Affiche un marker si une position est choisie */}
-    {position && <Marker position={position}></Marker>}
-  </MapContainer>
-</div>
 </>
 )}
 

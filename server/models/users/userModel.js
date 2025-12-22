@@ -9,8 +9,13 @@ const User = {
    * @param {Object} data
    */
   create: async (data) => {
-    const hashedPassword = await bcrypt.hash(data.password, saltRounds);
-    return new Promise((resolve, reject) => {
+     // ✅ On s'assure que le mot de passe est une string et on enlève les espaces
+    const passwordToHash = String(data.password).trim();
+    const hashedPassword = await bcrypt.hash(passwordToHash, saltRounds);
+
+    
+   return new Promise((resolve, reject) => {
+     
       const sql = `
         INSERT INTO users 
         (id, name, firstname, email, phone_number, address, country, city, password, image, role)
@@ -90,61 +95,46 @@ const User = {
     });
   },
 
-  deleteById: (id, callback) => {
-  const getUserSql = `SELECT role FROM users WHERE id = ? LIMIT 1`;
-  db.query(getUserSql, [id], (err, results) => {
-    if (err) return callback(err, null);
-    if (results.length === 0) return callback(null, { message: "Utilisateur non trouvé" });
+deleteById: (id) => { // Suppression de l'argument callback ici
+    return new Promise((resolve, reject) => {
+      const getUserSql = `SELECT role FROM users WHERE id = ? LIMIT 1`;
+      
+      db.query(getUserSql, [id], (err, results) => {
+        if (err) return reject(err);
+        if (results.length === 0) return resolve({ message: "Utilisateur non trouvé" });
 
-    const role = results[0].role;
+        const role = results[0].role;
+        const roleTableMap = {
+          'admin': 'admins', 'manager': 'managers', 'seller': 'sellers',
+          'customer': 'clients', 'delivery': 'livreurs', 'agency': 'agencies'
+        };
+        
+        const childTable = roleTableMap[role];
 
-    let childTable = null;
-    switch (role) {
-      case 'admin':
-        childTable = 'admins';
-        break;
-      case 'manager':
-        childTable = 'managers';
-        break;
-      case 'seller':
-        childTable = 'sellers';
-        break;
-      case 'customer':
-        childTable = 'clients';
-        break;
-      case 'delivery':
-        childTable = 'livreurs';
-        break;
-      case 'agency':
-        childTable = 'agencies';
-        break;
-      default:
-        childTable = null;
-    }
+        // Supprimer l’enfant d’abord
+        if (childTable) {
+          const childSql = `DELETE FROM ${childTable} WHERE user_id = ?`;
+          db.query(childSql, [id], (childErr) => {
+            if (childErr) return reject(childErr);
 
-    // Supprimer l’enfant d’abord
-    if (childTable) {
-      const childSql = `DELETE FROM ${childTable} WHERE user_id = ?`;
-      db.query(childSql, [id], (childErr) => {
-        if (childErr) return callback(childErr, null);
-
-        // Puis supprimer le user
-        const deleteUserSql = `DELETE FROM users WHERE id = ?`;
-        db.query(deleteUserSql, [id], (userErr, result) => {
-          if (userErr) return callback(userErr, null);
-          callback(null, result);
-        });
+            // Puis supprimer le user
+            const deleteUserSql = `DELETE FROM users WHERE id = ?`;
+            db.query(deleteUserSql, [id], (userErr, result) => {
+              if (userErr) return reject(userErr);
+              resolve(result);
+            });
+          });
+        } else {
+          // S’il n’a pas de table enfant
+          const deleteUserSql = `DELETE FROM users WHERE id = ?`;
+          db.query(deleteUserSql, [id], (userErr, result) => {
+            if (userErr) return reject(userErr);
+            resolve(result);
+          });
+        }
       });
-    } else {
-      // S’il n’a pas de table enfant
-      const deleteUserSql = `DELETE FROM users WHERE id = ?`;
-      db.query(deleteUserSql, [id], (userErr, result) => {
-        if (userErr) return callback(userErr, null);
-        callback(null, result);
-      });
-    }
-  });
-},
+    });
+  },
 
 
  findByEmailOrNumber: (identifier, callback) => {

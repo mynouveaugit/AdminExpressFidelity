@@ -1,20 +1,32 @@
 import db from '../../db/db.js';
 
 const Delivery = {
+
+
 async create(data) {
     return new Promise((resolve, reject) => {
-      db.query(
-        `INSERT INTO livreurs 
-          (user_id, cni, caution, niveau_fiabilite, partner_id, nomVehicule) 
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [data.user_id, data.cni, data.caution, data.niveau_fiabilite, data.partner_id || null, data.nomVehicule || null],
-        (err, result) => {
-          if (err) reject(err);
-          else resolve(result);
-        }
-      );
+      const sql = `
+        INSERT INTO livreurs 
+        (user_id, cni, caution, niveau_fiabilite, partner_id, nomVehicule, latitude, longitude) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `;
+      db.query(sql, [
+        data.user_id,
+        data.cni,
+        data.caution,
+        data.niveau_fiabilite,
+        data.partner_id,
+        data.nomVehicule,
+        data.latitude || null, // Ajout latitude
+        data.longitude || null // Ajout longitude
+      ], (err, result) => {
+        if (err) reject(err);
+        else resolve(result);
+      });
     });
   },
+
+
 
   findByUserId: (user_id, callback) => {
     db.query('SELECT * FROM livreurs WHERE user_id = ?', [user_id], callback);
@@ -22,35 +34,36 @@ async create(data) {
 
 
 
-      // models/users/sellerModel.js
- updateByUserId: async (data) => {
-    return new Promise((resolve, reject) => {
-      if (!data || typeof data !== "object") {
-        return reject(new Error("Les données à mettre à jour sont invalides"));
+// models/users/deliveryModel.js
+updateByUserId: async (data) => {
+  return new Promise((resolve, reject) => {
+    if (!data || !data.user_id) {
+      return reject(new Error("ID utilisateur manquant pour la mise à jour"));
+    }
+
+    const { user_id, ...updates } = data;
+    const fields = [];
+    const values = [];
+
+    // Liste des colonnes autorisées pour éviter les injections/erreurs
+    const allowedFields = ['cni', 'caution', 'niveau_fiabilite', 'nomVehicule', 'latitude', 'longitude'];
+
+    Object.keys(updates).forEach((key) => {
+      if (allowedFields.includes(key) && updates[key] !== undefined) {
+        fields.push(`${key} = ?`);
+        values.push(updates[key]);
       }
-
-      const { user_id, ...updates } = data;
-      const fields = [];
-      const values = [];
-
-      Object.keys(updates).forEach((key) => {
-        if (updates[key] !== undefined && updates[key] !== null && updates[key] !== "") {
-          fields.push(`${key} = ?`);
-          values.push(updates[key]);
-        }
-      });
-
-      if (fields.length === 0) {
-        return resolve(null);
-      }
-
-      const sql = `UPDATE livreurs SET ${fields.join(", ")} WHERE user_id = ?`;
-      db.query(sql, [...values, user_id], (err, result) => {
-        if (err) return reject(err);
-        resolve(result);
-      });
     });
-  },
+
+    if (fields.length === 0) return resolve(null);
+
+    const sql = `UPDATE livreurs SET ${fields.join(", ")} WHERE user_id = ?`;
+    db.query(sql, [...values, user_id], (err, result) => {
+      if (err) return reject(err);
+      resolve(result);
+    });
+  });
+},
 
 
    async getTasksByLivreurId(livreur_id) {

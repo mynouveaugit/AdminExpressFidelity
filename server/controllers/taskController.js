@@ -9,13 +9,15 @@ import DeliveryPartner from "../models/partner/DeliveryPartnerModel.js";
 import DeliveryRate from "../models/deliveryRateModel.js";
 import axios from "axios";
 import Mission from "../models/Mission.js";
-
+// Importez la fonction utilitaire si nécessaire (non fournie, mais utilisée dans l'original)
+// import { getPartnerOptionsWithTarif, findBestPartner, createTaskDeliveryFromBestPartner } from "../utils/deliveryUtils.js";
 
 const TaskController = {
   createTask: async (req, res) => {
     try {
+      // 1. Déstructuration des champs du body
       const {
-        reference, // idOrder si la tâche concerne une commande
+        reference,
         nomPartner,
         tarif,
         delai,
@@ -27,254 +29,341 @@ const TaskController = {
         pickupId,
         date, 
         fragile,
-        receptorId
+        receptorId,
+        receiver,   
+        pickup,     
+        products,   
       } = req.body;
 
-
-
+      // Seul console.log conservé comme demandé
       console.log("Données reçues pour la création de tâche :", req.body);
 
-
-// 🔎 Vérifier si une tâche existe déjà pour cette commande
-const existingTask = await TaskDelivery.checkExistingTaskByReference(reference);
-console.log("Tâche existante trouvée :", existingTask);
-if (existingTask) {
-
-
-  let message = "";
-
-  if (existingTask.statut === "waiting") {
-    message = "Cette commande est déjà en cours de traitement (livraison en attente).";
-  } else if (existingTask.statut === "success") {
-    message = "Cette commande a déjà été livrée avec succès.";
-  }
-
-  return res.status(409).json({
-    success: false,
-    message,
-    code: existingTask.statut // 'waiting' ou 'success'
-  });
-}
-
-
-      
-      // ✅ 1. Vérification de la commande
-      if (!reference || !modeLivraison  || !modePaiement) {
-        return res.status(400).json({ message: "La référence de la commande est requise." });
-      }
-       // ⚠️ Vérification de conformité des modes
-    if (modeLivraison === "home" && modePaiement !== "mobilemoney") {
-      return res.status(400).json({
-        message: "Non-conformité : pour une livraison à domicile (home), le mode de paiement doit être 'payed'."
-      });
-    }
-
-      const orderData = await Order.getById(reference);
-      if (!orderData || orderData.length === 0) {
-        return res.status(404).json({ message: "Commande introuvable avec cette référence." });
+      // --- LOGIQUE UNIFIÉE POUR LE CLIENT ET LE PICKUP ---
+      let client;
+      let pickupUser;
+      let totalWeightKg = 0;
+      let itemsToDeliver = [];
+      let currentReference = reference || uuidv4(); 
+      let currentPickupId = null;
+      // VÉRIFICATION MINIMALE
+      if (!modeLivraison || !modePaiement) {
+        return res.status(400).json({ message: "Les modes de livraison et de paiement sont requis." });
       }
 
-      const order = orderData[0];
-
-      // ✅ 2. Récupération des produits de la commande
-      const products = await Order.getProductsByOrderId(reference);
-      const totalWeightKg = products.reduce((sum, p) => sum + (p.total_weight || 0), 0);
-
-      // ✅ 3. Récupération des infos client
-      const userId = order.client_id;
-      const client = await new Promise((resolve, reject) => {
-        User.findById(userId, (err, result) => {
-          if (err) reject(err);
-          else resolve(result[0]);
+      if (modeLivraison === "home" && modePaiement !== "mobilemoney") {
+        return res.status(400).json({
+          message: "Non-conformité : pour une livraison à domicile (home), le mode de paiement doit être 'mobilemoney' ou 'payed' si vous ajustez la vérification."
         });
-      });
-
-      if (!client) {
-        return res.status(404).json({ message: "Client introuvable pour cette commande." });
       }
 
-      // ✅ 4. Récupération des infos du pickup
-      if (!pickupId) {
-        return res.status(400).json({ message: "pickupId requis pour déterminer le point de ramassage." });
-      }
+      // --- NOUVELLE LOGIQUE (FLUTTER) ---
+      if (receiver && pickup && products && products.length > 0) {
+        currentPickupId = pickup.id
+       
+        client = {
+            name: receiver.name,
+            firstname: receiver.firstname,
+            email: receiver.email,
+            phone_number: receiver.phoneNumber, 
+            address: receiver.address,
+            country: receiver.country,
+            city: receiver.city,
+            image: receiver.image,
+            role: receiver.role || "customer",
+        };
 
-      const pickupUser = await new Promise((resolve, reject) => {
-        User.findById(pickupId, (err, result) => {
-          if (err) reject(err);
-          else resolve(result[0]);
+        pickupUser = {
+            name: pickup.name,
+            firstname: pickup.firstname,
+            email: pickup.email,
+            phone_number: pickup.phoneNumber,
+            address: pickup.address,
+            country: pickup.country,
+            city: pickup.city,
+            image: pickup.image,
+            role: pickup.role || "seller",
+        };
+        
+        itemsToDeliver = products;
+        totalWeightKg = itemsToDeliver.reduce((sum, p) => sum + (p.total_weight || p.product_weight || 0), 0);
+        
+        if (totalWeightKg === 0) {
+            return res.status(400).json({ message: "Le poids total des produits ne peut être zéro." });
+        }
+
+      } 
+      // --- ANCIENNE LOGIQUE (WEB) ---
+      else if (reference && pickupId) {
+         currentPickupId = pickupId;
+
+        const existingTask = await TaskDelivery.checkExistingTaskByReference(reference);
+        if (existingTask) {
+          let message = existingTask.statut === "picked_up" 
+            ? "Cette commande est déjà en cours de traitement (livraison en cours de livraison)." 
+            : "Cette commande a déjà été livrée avec succès.";
+          return res.status(409).json({ success: false, message, code: existingTask.statut });
+        }
+
+        const orderData = await Order.getById(reference);
+        if (!orderData || orderData.length === 0) {
+          return res.status(404).json({ message: "Commande introuvable avec cette référence." });
+        }
+        const order = orderData[0];
+        
+        itemsToDeliver = await Order.getProductsByOrderId(reference);
+        totalWeightKg = itemsToDeliver.reduce((sum, p) => sum + (p.total_weight || 0), 0);
+
+        const userId = order.client_id;
+        client = await new Promise((resolve, reject) => {
+          User.findById(userId, (err, result) => {
+            if (err) reject(err);
+            else resolve(result[0]);
+          });
         });
-      });
+        if (!client) {
+          return res.status(404).json({ message: "Client introuvable pour cette commande." });
+        }
 
-      if (!pickupUser) {
-        return res.status(404).json({ message: "Utilisateur pickup introuvable." });
-      }
-
-      // Vérifier le rôle
-      if (!["agency", "seller"].includes(pickupUser.role)) {
-        return res.status(400).json({ message: "Le pickupId doit être un utilisateur de type 'agency' ou 'seller'." });
-      }
-
-      // ✅ Si c’est une agence, vérifier si can_pickup est true
-      if (pickupUser.role === "agency") {
-  
-        if (pickupUser.details.can_pickup !== 1) {
-
+        pickupUser = await new Promise((resolve, reject) => {
+          User.findById(pickupId, (err, result) => {
+            if (err) reject(err);
+            else resolve(result[0]);
+          });
+        });
+        if (!pickupUser) {
+          return res.status(404).json({ message: "Utilisateur pickup introuvable." });
+        }
+        
+        if (!["agency", "seller"].includes(pickupUser.role)) {
+          return res.status(400).json({ message: "Le pickupId doit être un utilisateur de type 'agency' ou 'seller'." });
+        }
+        if (pickupUser.role === "agency" && pickupUser.details.can_pickup !== 1) {
           return res.status(403).json({ message: "Cette agence ne peut pas effectuer de pickup." });
         }
+        
+      } else {
+          return res.status(400).json({ 
+              message: "Données requises manquantes. Fournissez (reference et pickupId) ou (receiver, pickup et products)." 
+          });
       }
-// ✅ 6. Détermination automatique du véhicule adapté au poids total
-// ✅ 4bis. Récupération des infos du récepteur (receptor)
-let receptorUser = null;
-if (receptorId) {
-  receptorUser = await new Promise((resolve, reject) => {
-    User.findById(receptorId, (err, result) => {
-      if (err) reject(err);
-      else resolve(result[0]);
-    });
-  });
 
-  if (!receptorUser) {
-    return res.status(404).json({ message: "Utilisateur récepteur introuvable." });
-  }
+      // --- LOGIQUE COMMUNE ---
+      let receptorUser = null;
+      if (receptorId) {
+        receptorUser = await new Promise((resolve, reject) => {
+          User.findById(receptorId, (err, result) => {
+            if (err) reject(result[0]);
+            else resolve(result[0]);
+          });
+        });
 
-  // Vérifier le rôle
-  if (receptorUser.role !== "agency") {
-    return res.status(400).json({ message: "Le récepteur doit être un utilisateur de type 'agency'." });
-  }
+        if (!receptorUser) {
+          return res.status(404).json({ message: "Utilisateur récepteur introuvable." });
+        }
 
-  // Vérifier si peut recevoir
-  if (receptorUser.details.can_receive !== 1) {
-    return res.status(403).json({ message: "Cette agence ne peut pas recevoir de livraison." });
-  }
-}
+        if (receptorUser.role == "agency" && receptorUser.details.can_receive !== 1) {
+          return res.status(403).json({ message: "Cette agence ne peut pas recevoir de livraison." });
+        }
+      }
 
-console.log(receptorUser)
+      const allVehicules = await new Promise((resolve, reject) => {
+        TypeVehicule.getAll((err, results) => {
+          if (err) reject(err);
+          else resolve(results);
+        });
+      });
 
-// Récupération de tous les véhicules enregistrés
-const allVehicules = await new Promise((resolve, reject) => {
-  TypeVehicule.getAll((err, results) => {
-    if (err) reject(err);
-    else resolve(results);
-  });
-});
+      if (!allVehicules || allVehicules.length === 0) {
+        return res.status(404).json({ message: "Aucun type de véhicule enregistré dans la base." });
+      }
 
-if (!allVehicules || allVehicules.length === 0) {
-  return res.status(404).json({ message: "Aucun type de véhicule enregistré dans la base." });
-}
+      const vehiculeAdapte = allVehicules.find(
+        v => totalWeightKg >= v.min_capacity && totalWeightKg <= v.capacity
+      );
 
-// Poids total de la commande
-console.log(`🚚 Poids total de la commande : ${totalWeightKg} kg`);
+      if (!vehiculeAdapte) {
+        return res.status(400).json({
+          message: `Aucun véhicule adapté pour un poids total de ${totalWeightKg} kg.`,
+          suggestion: "Veuillez enregistrer un véhicule couvrant cette plage de poids."
+        });
+      }
 
-// Recherche du véhicule dont la capacité correspond à ce poids
-const vehiculeAdapte = allVehicules.find(
-  v => totalWeightKg >= v.min_capacity && totalWeightKg <= v.capacity
-);
+      const partenairesDisponibles = await getPartnerOptionsWithTarif(
+        pickupUser,
+        client,
+        itemsToDeliver,
+        totalWeightKg,
+        typeDelivery,
+        date
+      );
 
-// Si aucun véhicule n'est trouvé, on retourne une erreur claire
-if (!vehiculeAdapte) {
-  return res.status(400).json({
-    message: `Aucun véhicule adapté pour un poids total de ${totalWeightKg} kg.`,
-    suggestion: "Veuillez enregistrer un véhicule couvrant cette plage de poids."
-  });
-}
+      if (partenairesDisponibles.length === 0) {
+        return res.status(404).json({
+          message: "Aucun partenaire compatible trouvé pour le poids spécifié."
+        });
+      }
 
-// Sinon, on continue et on affiche le véhicule choisi
-console.log(`✅ Véhicule adapté trouvé : ${vehiculeAdapte.NomVehicule} (plage ${vehiculeAdapte.min_capacity}-${vehiculeAdapte.capacity} kg)`);
+      const { bestPartner, rankedPartners } = await findBestPartner(
+        partenairesDisponibles,
+        client,
+        itemsToDeliver,
+        req.body,
+        currentReference,
+        fragile
+      );
+      console.log("best partner: ", rankedPartners);
 
-// 3. Attribution automatique de la taille du colis
+      const typeColis = fragile ? "fragile" : "standard";
 
+      const clientData = {
+        nomClient: client.name || client.lastname || "",
+        prenomClient: client.firstname || "",
+        telephoneClient: client.phone_number || "",
+        adresseClient: client.address || "",
+      };
 
-      // ✅ 8. Détermination des adresses
-      const adressePickup = pickupUser.address;
-      const adresseLivraison = client.address;
+      const deliveryData = {
+        idPickup: currentPickupId, // ⬅️ ON AJOUTE L'ID ICI
+        adressePickup: pickupUser.address || "",
+        contactPickup: pickupUser.phone_number || "",
+        adresseLivraison: client.address || "",
+        poids: totalWeightKg,
+        typeColis,
+        montant: Number(montant) || 0,
+        modePaiement: modePaiement,
+        modeLivraison: modeLivraison,
+        hours: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        date: new Date().toISOString().split("T")[0],
+        reference: currentReference,
+      };
 
-     console.log("Adresse pickup :", adressePickup,"Adresse livraison :",adresseLivraison);
-// 🔍 Étape : Recherche du meilleur partenaire avant création
+      const newTask = await createTaskDeliveryFromBestPartner(
+        clientData,
+        rankedPartners,
+        itemsToDeliver,
+        deliveryData,
+        receptorUser
+      );
 
+      if (!newTask.success) {
+        return res.status(400).json({ success: false, message: newTask.message });
+      }
 
-const partenairesDisponibles = await getPartnerOptionsWithTarif(
-  pickupUser,
-  client,
-  products,
-  totalWeightKg,
-  typeDelivery,
-  date
-);
-
-
-if (partenairesDisponibles.length === 0) {
-  return res.status(404).json({
-    message: "Aucun partenaire compatible trouvé pour le poids spécifié."
-  });
-}
-console.log("client,",client,pickupUser)
-// ✅ Appel correct de findBestPartner
-const { bestPartner, rankedPartners } = await findBestPartner(
-  partenairesDisponibles,
-  client,
-  products,
-  req.body,
-  reference,
-  fragile
-);
-
-console.log("🏆 Meilleur partenaire sélectionné :", bestPartner);
-
-console.log("📊 Classement complet :", rankedPartners);
-console.log("📊 les livreurs 0 :", rankedPartners[1].livreurs[0]);
-// ✅ 9. Création de la tâche de livraison dans la base
-const typeColis = fragile ? "fragile" : "standard";
-
-// Données du client
-const clientData = {
-  nomClient: client.name || "",
-  prenomClient: client.firstname || "",
-  telephoneClient: client.phone_number || "",
-  adresseClient: client.address || "",
-};
-// Données pour la livraison
-const deliveryData = {
-  adressePickup: pickupUser.address || "",
-  contactPickup: pickupUser.phone_number || "",
-  adresseLivraison: client.address || "",
-  poids: totalWeightKg,
-  typeColis,
-  modePaiement: modePaiement,     // ✅ récupéré du body
-  modeLivraison: modeLivraison,    // ✅ récupéré du body
-  hours: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
-  date: new Date().toISOString().split("T")[0],
-  reference
-};
-
-const newTask = await createTaskDeliveryFromBestPartner(
-  clientData,
-  rankedPartners,
-  products,
-  deliveryData,
-  receptorUser // <-- pass the agency/receptor user here
-);
-
-
-if (!newTask.success) {
-  // Envoie un message clair au frontend
-  return res.status(400).json({ success: false, message: newTask.message });
-}
-
-// ✅ Réponse finale correcte pour le front
-res.status(201).json({
-  success: true,
-  message: "Tâche de livraison créée avec succès",
-  task: newTask.task
-});
+      res.status(201).json({
+        success: true,
+        message: "Tâche de livraison créée avec succès",
+        task: newTask.task
+      });
 
     } catch (error) {
-      console.error("❌ Erreur lors de la création de tâche :", error);
       res.status(500).json({ message: "Erreur serveur", error: error.message });
     }
   },
+
+ // Remplacez getTasksBySellerPhone par ceci :
+getTasksBySellerId: async (req, res) => {
+  try {
+    const { id } = req.params; // On récupère l'ID depuis l'URL
+
+    if (!id) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "L'identifiant du vendeur est requis." 
+      });
+    }
+
+    // Utilisation de la nouvelle méthode du modèle
+    const tasks = await TaskDelivery.findBySellerId(id);
+
+    res.status(200).json({
+      success: true,
+      count: tasks.length,
+      tasks: tasks
+    });
+
+  } catch (error) {
+    console.error("Erreur dans getTasksBySellerId:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Erreur serveur lors de la récupération des tâches.",
+      error: error.message 
+    });
+  }
+},
+
+// ✅ Récupérer les tâches assignées à un livreur spécifique
+getTasksByDeliveryId: async (req, res) => {
+  try {
+    console.log("i'm here")
+    const { id } = req.params; // L'ID du livreur (id_delivery)
+
+    if (!id) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "L'identifiant du livreur est requis." 
+      });
+    }
+
+    const tasks = await TaskDelivery.findByDeliveryId(id);
+
+    res.status(200).json({
+      success: true,
+      count: tasks.length,
+      tasks: tasks
+    });
+
+  } catch (error) {
+    console.error("Erreur dans getTasksByDeliveryId:", error);
+    res.status(500).json({ 
+      success: false, 
+      message: "Erreur serveur lors de la récupération des tâches du livreur.",
+      error: error.message 
+    });
+  }
+},
+
+respondToTask: async (req, res) => {
+    try {
+      const { idTask } = req.params; // ID de la tâche depuis l'URL
+      const { idDelivery, action } = req.body; // ID livreur et action ('accept' ou 'refuse') depuis le body
+
+      if (!idDelivery || !action) {
+        return res.status(400).json({ 
+          success: false, 
+          message: "L'ID du livreur et l'action (accept/refuse) sont requis." 
+        });
+      }
+
+      // Mapping de l'action vers le statut de la base de données
+      let newStatus;
+      if (action === 'accept') {
+        newStatus = 'accepted';
+      } else if (action === 'refuse') {
+        newStatus = 'refused';
+      } else {
+        return res.status(400).json({ success: false, message: "Action invalide." });
+      }
+
+      const success = await TaskDelivery.updateTaskStatusSecure(idTask, idDelivery, newStatus);
+
+      if (success) {
+        res.status(200).json({
+          success: true,
+          message: `La tâche a été mise à jour avec le statut : ${newStatus}`
+        });
+      } else {
+        res.status(403).json({
+          success: false,
+          message: "Mise à jour impossible. Soit la tâche n'existe pas, soit vous n'êtes pas le livreur assigné."
+        });
+      }
+    } catch (error) {
+      console.error("Erreur respondToTask:", error);
+      res.status(500).json({ success: false, message: "Erreur serveur.", error: error.message });
+    }
+  },
+
 };
-
-
 
 
 
@@ -520,7 +609,7 @@ const getPartnerOptionsWithTarif = async (pickupUser, client, products, totalWei
 };
 
 
-// ⚡ Ajustement de generatePartnerOptions pour typeDelivery par défaut
+//  Ajustement de generatePartnerOptions pour typeDelivery par défaut
 const generatePartnerOptions = async (partners, body, client, products, typeDelivery) => {
   const destination = client.address; // client.client_address → client.address
   const enrichedPartners = [];
@@ -592,9 +681,9 @@ const generatePartnerOptions = async (partners, body, client, products, typeDeli
 };
 const findBestPartner = async (eligiblePartners, client, products, body, orderId, fragile) => {
   try {
-    console.log("🔍 Analyse du meilleur partenaire...",eligiblePartners);
+    console.log("🔍 Analyse du meilleur partenaire...", eligiblePartners);
 
-       // 🔁 Transformation des partenaires "manual" en partenaires individuels par livreur
+    // 🔁 Transformation des partenaires "manual" en partenaires individuels par livreur
     let expandedPartners = [];
 
     for (const partner of eligiblePartners) {
@@ -614,46 +703,44 @@ const findBestPartner = async (eligiblePartners, client, products, body, orderId
     eligiblePartners = expandedPartners;
     console.log("✅ Partenaires transformés (avec livreurs individuels si manual):", eligiblePartners);
 
+    // ✅ Liste des capitales d’Afrique de l’Ouest
+    const capitalsWestAfrica = [
+      "Dakar", "Bamako", "Ouagadougou", "Abidjan", "Conakry",
+      "Nouakchott", "Freetown", "Accra", "Lomé", "Porto-Novo",
+      "Banjul", "Monrovia", "Niamey"
+    ];
 
-  // ✅ Liste des capitales d’Afrique de l’Ouest
-const capitalsWestAfrica = [
-  "Dakar", "Bamako", "Ouagadougou", "Abidjan", "Conakry",
-  "Nouakchott", "Freetown", "Accra", "Lomé", "Porto-Novo",
-  "Banjul", "Monrovia", "Niamey"
-];
+    // ✅ Vérifier si la ville du client est une capitale
+    const isCapital = capitalsWestAfrica.includes((client.city || "").trim());
 
-// ✅ Vérifier si la ville du client est une capitale
-const isCapital = capitalsWestAfrica.includes((client.city || "").trim());
+    // ✅ Poids selon ville (Ajout du critère fiabilite)
+    const weightCity = isCapital
+      ? { delai: 0.30, tarif: 0.15, taux_succès: 0.20, respect_delais: 0.15, fiabilite: 0.20 } // Capital → priorité rapidité
+      : { delai: 0.15, tarif: 0.30, taux_succès: 0.20, respect_delais: 0.15, fiabilite: 0.20 }; // Rural → priorité tarif
 
-// ✅ Poids selon ville
-const weightCity = isCapital
-  ? { delai: 0.35, tarif: 0.20, taux_succès: 0.25, respect_delais: 0.20 } // Capital → priorité rapidité
-  : { delai: 0.20, tarif: 0.35, taux_succès: 0.25, respect_delais: 0.20 }; // Rural → priorité tarif
+    // ✅ Poids selon fragilité (La fiabilité devient cruciale si fragile)
+    const weightFragile = fragile
+      ? { delai: 0.15, tarif: 0.10, taux_succès: 0.25, respect_delais: 0.20, fiabilite: 0.30 } // Fragile → priorité fiabilité livreur
+      : { delai: 0.25, tarif: 0.25, taux_succès: 0.15, respect_delais: 0.15, fiabilite: 0.20 }; // Normal
 
-// ✅ Poids selon fragilité
-const weightFragile = fragile
-  ? { delai: 0.20, tarif: 0.15, taux_succès: 0.35, respect_delais: 0.30 } // Fragile → priorité fiabilité & délai respect
-  : { delai: 0.30, tarif: 0.30, taux_succès: 0.20, respect_delais: 0.20 }; // Normal
+    // ✅ Pondération finale = moyenne des deux
+    const adjustedWeights = {
+      delai: (weightCity.delai + weightFragile.delai) / 2,
+      tarif: (weightCity.tarif + weightFragile.tarif) / 2,
+      taux_succès: (weightCity.taux_succès + weightFragile.taux_succès) / 2,
+      respect_delais: (weightCity.respect_delais + weightFragile.respect_delais) / 2,
+      fiabilite: (weightCity.fiabilite + weightFragile.fiabilite) / 2
+    };
 
-// ✅ Pondération finale = moyenne des deux
-const adjustedWeights = {
-  delai: (weightCity.delai + weightFragile.delai) / 2,
-  tarif: (weightCity.tarif + weightFragile.tarif) / 2,
-  taux_succès: (weightCity.taux_succès + weightFragile.taux_succès) / 2,
-  respect_delais: (weightCity.respect_delais + weightFragile.respect_delais) / 2
-};
-
-console.log("🏙️ Capitale:", isCapital);
-console.log("📦 Fragile:", fragile);
-console.log("⚖️ Poids Ville:", weightCity);
-console.log("🛡️ Poids Fragile:", weightFragile);
-console.log("✅ Poids Final Utilisé:", adjustedWeights);
-
+    console.log("🏙️ Capitale:", isCapital);
+    console.log("📦 Fragile:", fragile);
+    console.log("⚖️ Poids Ville:", weightCity);
+    console.log("🛡️ Poids Fragile:", weightFragile);
+    console.log("✅ Poids Final Utilisé:", adjustedWeights);
 
     console.log("⚖️ Pondérations par défaut :", adjustedWeights);
-
-    console.log(" etat colis : ",fragile)
-     console.log(" clients: ",client)
+    console.log(" etat colis : ", fragile);
+    console.log(" clients: ", client);
 
     // ✅ Normalisation des bornes
     const maxDelai = Math.max(...eligiblePartners.map(p => p.delai || 1));
@@ -668,11 +755,16 @@ console.log("✅ Poids Final Utilisé:", adjustedWeights);
     const maxDeadline = Math.max(...eligiblePartners.map(p => p.deadline || 0));
     const minDeadline = Math.min(...eligiblePartners.map(p => p.deadline || 0));
 
+    // Bornes pour la fiabilité individuelle du livreur
+    const maxFiabilite = Math.max(...eligiblePartners.map(p => (p.livreur && p.livreur.niveau_fiabilite) || 0));
+    const minFiabilite = Math.min(...eligiblePartners.map(p => (p.livreur && p.livreur.niveau_fiabilite) || 0));
+
     console.log("=== 📊 Bornes Normalisation ===");
     console.log("⏱️ Délai → min:", minDelai, " | max:", maxDelai);
     console.log("💰 Tarif → min:", minTarif, " | max:", maxTarif);
     console.log("✅ Taux succès → min:", minSuccessRate, " | max:", maxSuccessRate);
     console.log("📆 Respect délais → min:", minDeadline, " | max:", maxDeadline);
+    console.log("🛡️ Fiabilité → min:", minFiabilite, " | max:", maxFiabilite);
     console.log("===============================");
 
     // ✅ Calcul du score pour chaque partenaire
@@ -681,27 +773,35 @@ console.log("✅ Poids Final Utilisé:", adjustedWeights);
       const normTarif = (p.tarif - minTarif) / ((maxTarif - minTarif) || 1);
       const normSuccess = (p.success_rate - minSuccessRate) / ((maxSuccessRate - minSuccessRate) || 1);
       const normDeadline = (p.deadline - minDeadline) / ((maxDeadline - minDeadline) || 1);
+      
+      // Fiabilité spécifique au livreur
+      const currentFiabilite = (p.livreur && p.livreur.niveau_fiabilite) || 0;
+      const normFiabilite = (currentFiabilite - minFiabilite) / ((maxFiabilite - minFiabilite) || 1);
 
       // Inversion pour les critères où "moins = mieux"
       const invDelai = 1 - normDelai;
       const invTarif = 1 - normTarif;
 
-      // ✅ Score pondéré avec pondérations fixes
+      // ✅ Score pondéré avec 5 critères (incluant fiabilité)
       const score =
         adjustedWeights.delai * invDelai +
         adjustedWeights.tarif * invTarif +
         adjustedWeights.taux_succès * normSuccess +
-        adjustedWeights.respect_delais * normDeadline;
+        adjustedWeights.respect_delais * normDeadline +
+        adjustedWeights.fiabilite * normFiabilite;
 
       return {
         ...p,
-        score: Number.isFinite(score) ? parseFloat(score.toFixed(3)) : 0 // évite NaN
+        score: Number.isFinite(score) ? parseFloat(score.toFixed(10)) : 0 // Précision 10 chiffres
       };
     }).sort((a, b) => b.score - a.score);
 
-    console.log("🏆 Classement des partenaires :");
+    console.log("🏆 Classement des partenaires (Détaillé avec livreurs) :");
     scoredPartners.forEach((p, i) => {
-      console.log(`${i + 1}. ${p.nom_partner} → Score: ${p.score}`);
+      console.log(
+        `${i + 1}. ${p.nom_partner} | Livreur: ${p.livreur ? p.livreur.name : 'N/A'} ` +
+        `→ Score: ${p.score} | Fiabilité: ${p.livreur ? p.livreur.niveau_fiabilite : 'N/A'}`
+      );
     });
 
     return {
@@ -750,7 +850,9 @@ export const createTaskDeliveryFromBestPartner = async (
     }
 
     const bestPartner = partnerResult.partner;
-
+const idDelivery = (bestPartner.type_partner === 'manual' && bestPartner.livreur) 
+                       ? bestPartner.livreur.user_id 
+                       : null;
     const {
       nomClient,
       prenomClient,
@@ -759,6 +861,7 @@ export const createTaskDeliveryFromBestPartner = async (
     } = client;
 
     let {
+      idPickup,
       adressePickup,
       contactPickup,
       adresseLivraison,
@@ -781,8 +884,12 @@ export const createTaskDeliveryFromBestPartner = async (
 
     // 🧱 Création de la tâche
     const taskId = uuidv4();
+
+   
     const task = await TaskDelivery.create(
       taskId,
+      idPickup,    // ⬅️ PASSAGE ID VENDEUR
+      idDelivery,  // ⬅️ PASSAGE ID LIVREUR
       nomClient,
       prenomClient,
       telephoneClient,
@@ -800,9 +907,9 @@ export const createTaskDeliveryFromBestPartner = async (
       parseFloat(bestPartner.tarif) || 0,
       bestPartner.delai || null,
       "",
-      typeDelivery,
-      JSON.stringify(products) || "[]",
-      reference,
+      typeDelivery || 'manual',
+      products, // ⬅️ CORRECTION : Passer l'objet/tableau direct
+      reference || null,
       hours || null,
       date || null
     );
@@ -843,14 +950,14 @@ export const createTaskDeliveryFromBestPartner = async (
 
 /**
  * Sélectionne le premier partenaire disponible
- * - Pour un partner manual : vérifie que le livreur n'a pas de mission en status 'waiting'
- * - Pour les autres types : vérifie que le partner n'a pas de task_delivery en status 'waiting'
+ * - Pour un partner manual : vérifie que le livreur n'a pas de mission en status 'picked_up'
+ * - Pour les autres types : vérifie que le partner n'a pas de task_delivery en status 'picked_up'
  */
 const selectAvailablePartner = async (rankedPartners) => {
   for (const partner of rankedPartners) {
     if (partner.type_partner === "manual" && partner.livreur?.user_id) {
       const missions = await Mission.findByLivreurId(partner.livreur.user_id);
-      const hasWaitingTask = missions.some(m => m.task_delivery_status === "waiting");
+      const hasWaitingTask = missions.some(m => m.task_delivery_status === "picked_up");
       if (!hasWaitingTask) {
         return { success: true, partner };
       }
@@ -901,41 +1008,59 @@ TaskController.getById = async (req, res) => {
 
 TaskController.updateStatus = async (req, res) => {
   try {
-   
     const { id } = req.params;
     const { statut } = req.body;
 
-    // ✅ Vérification du statut envoyé
-    if (!["waiting", "success", "failed", "cancelled"].includes(statut)) {
+    // Seul log autorisé : paramètres d'entrée
+    console.log("Requête de mise à jour statut - ID:", id, "Nouveau statut:", statut);
+
+    // 1. Liste des statuts valides (Workflow enrichi)
+    const validStatuses = [
+      'pending',   // En attente
+      'accepted',  // Accepté par le livreur
+      'refused',   // Refusé par le livreur
+      'picked_up', // Colis récupéré
+      'delivered', // Livré avec succès
+      'failed',    // Échec de livraison
+      'cancelled'  // Annulé par client/admin
+    ];
+
+    if (!validStatuses.includes(statut)) {
       return res.status(400).json({ message: "Statut invalide" });
     }
-  
 
-    // 🔹 Récupérer la tâche existante
+    // 2. Récupération de la tâche
     const task = await TaskDelivery.getById(id);
-     console.log("dhdhd djdjdj",task);
     if (!task) {
       return res.status(404).json({ message: "Tâche non trouvée" });
     }
 
-    // 🔹 Vérifier si la tâche est déjà dans un statut autre que waiting
-    if (task.statut !== "waiting") {
+    // 3. Logique de protection renforcée
+    // On empêche la modification si la tâche est déjà dans un état terminal ou de refus
+    const terminalStatuses = ["delivered", "cancelled", "refused"];
+    
+    if (terminalStatuses.includes(task.statut)) {
       return res.status(400).json({
-        message: `Impossible de mettre à jour : la tâche est déjà dans l'état '${task.statut}'`
+        message: `Action impossible : la tâche est déjà au statut '${task.statut}' et ne peut plus être modifiée.`
       });
     }
 
-    // 🔹 Mise à jour
+    // 4. Exécution de la mise à jour
     const result = await TaskDelivery.updateStatus(id, statut);
 
     if (result.affectedRows === 0) {
-      return res.status(500).json({ message: "Échec de la mise à jour du statut" });
+      return res.status(500).json({ message: "Échec de la mise à jour du statut en base de données" });
     }
 
-    res.status(200).json({ success: true, message: "Statut mis à jour avec succès", statut });
+    res.status(200).json({ 
+      success: true, 
+      message: `Le statut a été mis à jour avec succès : ${statut}`, 
+      statut 
+    });
     
   } catch (error) {
-    console.error("❌ Erreur mise à jour statut :", error);
+    // Log d'erreur technique (non supprimé pour la maintenance serveur)
+    console.error("❌ Erreur TaskController.updateStatus :", error);
     res.status(500).json({ message: "Erreur lors de la mise à jour du statut" });
   }
 };

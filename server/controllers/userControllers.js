@@ -217,6 +217,9 @@ export const createUser = async (req, res) => {
       niveau_fiabilite
     } = req.body;
     console.log("Données reçues pour création utilisateur :", req.body);
+
+
+    
     const imageFile = req.files?.image?.[0];
     const cniFile = req.files?.cni?.[0];
 
@@ -278,13 +281,14 @@ if (!phoneCheck.valid) {
 
 
     // Création User principal
+    const formattedPhoneNumber = number.startsWith('+') ? number : `+${number}`;
     userId = uuidv4();
     const newUser = await User.create({
       id: userId,
       name,
       firstname,
       email,
-      phone_number: number,
+      phone_number: formattedPhoneNumber,
       address:finalAddress,
       country:finalCountry,
       city:finalCity,
@@ -300,45 +304,47 @@ if (!phoneCheck.valid) {
           if (!store_name) throw new Error("Nom de boutique obligatoire");
           await Seller.create({ user_id: userId, store_name });
           break;
-          case "delivery":
+        case "delivery":
   if (!cniFile) throw new Error("La CNI est obligatoire");
 
-  const { partner_id, nomVehicule } = req.body;
+  const { partner_id, nomVehicule, latitude, longitude } = req.body;
   if (!partner_id) throw new Error("Le partenaire est obligatoire pour un livreur");
 
   const partner = await DeliveryPartner.getByIdAsync(partner_id);
   if (!partner) throw new Error("Partenaire introuvable");
-  if (!["manual"].includes(partner.type_partner)) {
-    throw new Error("Le partenaire doit être de type 'manual'");
-  }
 
   const finalCaution = caution || 10000;
   const defaultFiabilite = 0.3;
 
+  // 🚀 AJOUT DE LA LOGIQUE D'UPLOAD CNI
   let cniUrl = null;
   try {
     const fdCni = new FormData();
     fdCni.append("image", cniFile.buffer.toString("base64"));
     const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
       headers: fdCni.getHeaders(),
-      timeout: 10000
+      timeout: 15000
     });
     cniUrl = uploadCni.data.data.url;
   } catch (uploadErr) {
-    throw new Error("Échec de l'upload CNI (imgbb)");
+    console.error("Erreur upload CNI:", uploadErr);
+    throw new Error("Échec de l'upload de la CNI vers ImgBB");
   }
 
+  // ✅ Maintenant cniUrl est bien défini
   await Delivery.create({
     user_id: userId,
     cni: cniUrl,
     caution: finalCaution,
     niveau_fiabilite: defaultFiabilite,
     partner_id,
-    nomVehicule // ✅ on ajoute le véhicule ici
+    nomVehicule,
+    latitude: latitude || null,
+    longitude: longitude || null
   });
   break;
 
-          case "manager":
+        case "manager":
           await Manager.create({ user_id: userId });
           break;
 
@@ -403,12 +409,11 @@ if (!phoneCheck.valid) {
 export const updateUser = async (req, res) => {
   const { id } = req.params;
   try {
-
     const {
       name,
       firstname,
       email,
-      phone_number,
+      phone_number, // Ce qui vient du body
       address,
       country,
       city,
@@ -419,61 +424,60 @@ export const updateUser = async (req, res) => {
       niveau_fiabilite
     } = req.body;
 
-    const number = phone_number
-    // Vérification si user existe
-    console.log("ID utilisateur à mettre à jour :", id)
-    const existingUser =  await new Promise((resolve, reject) => {
+    // 1️⃣ CHANGEZ ICI : Utilisez 'let' au lieu de 'const'
+    let finalNumber = phone_number || ""; 
+
+    console.log("ID utilisateur à mettre à jour :", id);
+    
+    const existingUser = await new Promise((resolve, reject) => {
       User.findById(id, (err, result) => {
         if (err) reject(err);
         resolve(result.length > 0 ? result[0] : null);
       });
     });
 
-     // ✅ Vérification via LocationIQ
+    if (!existingUser) {
+      return res.status(404).json({ success: false, error: "Utilisateur introuvable" });
+    }
+
+    // ✅ Vérification via LocationIQ
     const locationCheck = await validateLocation(country, city, address);
     if (!locationCheck.success) {
       return res.status(400).json(locationCheck);
     }
     const { normalizedAddress, normalizedCity, normalizedCountry } = locationCheck;
 
-// Exemple : les utiliser dans ton insert / update
-const finalCountry = normalizedCountry;
-const finalCity = normalizedCity;
-const finalAddress = normalizedAddress;
-if (!number.startsWith('+')) {
-  // Si le numéro ne commence pas par +, on l’ajoute automatiquement
-  number = `+${number}`;
+   // 2️⃣ CORRECTION DU NUMÉRO : Nettoyage et ajout du +
+if (finalNumber) {
+  // On enlève les espaces vides au début/fin et on s'assure que c'est une chaîne
+  finalNumber = finalNumber.toString().trim();
+  
+  if (!finalNumber.startsWith('+')) {
+    finalNumber = `+${finalNumber}`;
+  }
 }
+
     // Vérification numéro de téléphone
-const phoneCheck = validatePhoneNumber(number, country);
-if (!phoneCheck.valid) {
-  return res.status(400).json({
-    success: false,
-    code: "INVALID_PHONE_NUMBER",
-    error: phoneCheck.error
-  });
-}
-
-
-    if (!existingUser) {
-      return res.status(404).json({ success: false, error: "Utilisateur introuvable" });
+    const phoneCheck = validatePhoneNumber(finalNumber, country);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_PHONE_NUMBER",
+        error: phoneCheck.error
+      });
     }
 
-    // Gestion image profil
+    // Gestion image profil (ImgBB)
     const imageFile = req.files?.image?.[0];
     let profileUrl = existingUser.image;
     if (imageFile) {
-      try {
-        const fd = new FormData();
-        fd.append("image", imageFile.buffer.toString("base64"));
-        const uploadRes = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fd, {
-          headers: fd.getHeaders(),
-          timeout: 10000
-        });
-        profileUrl = uploadRes.data.data.url;
-      } catch (err) {
-        return res.status(502).json({ success: false, error: "Échec upload image" });
-      }
+      const fd = new FormData();
+      fd.append("image", imageFile.buffer.toString("base64"));
+      const uploadRes = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fd, {
+        headers: fd.getHeaders(),
+        timeout: 10000
+      });
+      profileUrl = uploadRes.data.data.url;
     }
 
     // ✅ Update user de base
@@ -481,10 +485,10 @@ if (!phoneCheck.valid) {
       name,
       firstname,
       email,
-      phone_number: number,
-      address:finalAddress,
-      country:finalCountry,
-      city:finalCity,
+      phone_number: finalNumber, // On passe le numéro corrigé
+      address: normalizedAddress,
+      country: normalizedCountry,
+      city: normalizedCity,
       ...(password && { password }),
       image: profileUrl,
       role
@@ -498,44 +502,39 @@ if (!phoneCheck.valid) {
         }
         break;
 
-case "delivery":
-  const cniFile = req.files?.cni?.[0];
-  let cniUrl = null;
-  if (cniFile) {
-    try {
-      const fdCni = new FormData();
-      fdCni.append("image", cniFile.buffer.toString("base64"));
-      const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
-        headers: fdCni.getHeaders(),
-        timeout: 10000
-      });
-      cniUrl = uploadCni.data.data.url;
-    } catch (err) {
-      return res.status(502).json({ success: false, error: "Échec upload CNI" });
-    }
-  }
+      case "delivery":
+        const cniFile = req.files?.cni?.[0];
+        let cniUrl = null;
+        if (cniFile) {
+          const fdCni = new FormData();
+          fdCni.append("image", cniFile.buffer.toString("base64"));
+          const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
+            headers: fdCni.getHeaders(),
+            timeout: 10000
+          });
+          cniUrl = uploadCni.data.data.url;
+        }
 
-  await Delivery.updateByUserId({
-    user_id: id,
-    ...(cniUrl && { cni: cniUrl }),
-    ...(caution && { caution }),
-    ...(niveau_fiabilite && { niveau_fiabilite }),
-    ...(req.body.nomVehicule && { nomVehicule: req.body.nomVehicule }) // ✅ update véhicule
-  });
-  break;
+        await Delivery.updateByUserId({
+          user_id: id,
+          ...(cniUrl && { cni: cniUrl }),
+          ...(caution && { caution }),
+          ...(niveau_fiabilite && { niveau_fiabilite }),
+          ...(req.body.nomVehicule && { nomVehicule: req.body.nomVehicule }),
+          latitude: req.body.latitude || null,
+          longitude: req.body.longitude || null
+        });
+        break;
 
-        case "agency":
-  await Agency.updateByUserId(id, {
-    can_pickup: req.body.can_pickup === "true",
-    can_receive: req.body.can_receive === "true",
-    latitude: req.body.latitude || null,
-    longitude: req.body.longitude || null,
-    opening_hours: req.body.opening_hours
-      ? JSON.parse(req.body.opening_hours)
-      : undefined
-  });
-  break;
-
+      case "agency":
+        await Agency.updateByUserId(id, {
+          can_pickup: req.body.can_pickup === "true",
+          can_receive: req.body.can_receive === "true",
+          latitude: req.body.latitude || null,
+          longitude: req.body.longitude || null,
+          opening_hours: req.body.opening_hours ? JSON.parse(req.body.opening_hours) : undefined
+        });
+        break;
     }
 
     res.json({ success: true, message: "Utilisateur mis à jour avec succès" });
