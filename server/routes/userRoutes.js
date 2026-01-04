@@ -1,6 +1,6 @@
 import express from 'express';
 
-import { deleteUser,createUser,updateUser, getAllUsers,getUserById ,countryController, getTasksForLivreur} from '../controllers/userControllers.js';
+import { deleteUser,createUser,updateUser, getAllUsers,getUserById ,countryController, getTasksForLivreur, updatePassword} from '../controllers/userControllers.js';
 import multer from 'multer';
 
 const router = express.Router();
@@ -35,6 +35,8 @@ router.put("/country/:id", countryController.update);
 router.delete("/country/:id", countryController.delete);
 
 router.get("/delivery/:id/tasks", getTasksForLivreur);
+
+router.put("/update-password/:id", updatePassword);
 export default router;
 
 

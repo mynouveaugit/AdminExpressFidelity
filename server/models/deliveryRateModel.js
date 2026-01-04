@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 
 const DeliveryRate = {
   // 🔹 Créer un tarif
+// 🔹 Créer un tarif
   create: async (data) => {
     return new Promise((resolve, reject) => {
       const id_tarif = uuidv4();

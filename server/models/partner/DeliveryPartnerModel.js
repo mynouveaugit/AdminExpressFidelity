@@ -141,80 +141,95 @@ getByIdAsync: (id) => {
     });
   });
 },
-getById: (id, callback) => {
-  const sql = `SELECT * FROM delivery_partners WHERE id_partner = ?`;
+getById: async (id) => {
+    return new Promise(async (resolve, reject) => {
+      try {
+        // 1. Récupérer le partenaire principal
+        const partner = await new Promise((res, rej) => {
+          const sql = `SELECT * FROM delivery_partners WHERE id_partner = ?`;
+          db.query(sql, [id], (err, results) => {
+            if (err) return rej(err);
+            if (results.length === 0) return res(null);
+            res(results[0]);
+          });
+        });
 
-  db.query(sql, [id], (err, results) => {
-    if (err) return callback(err);
-    if (results.length === 0) return callback(null, null);
+        if (!partner) return resolve(null);
 
-    const partner = results[0];
+        // 2. Récupérer les détails selon le type (Manual, App, Freelancer)
+        let details = null;
+        if (partner.type_partner === "manual") {
+          details = await new Promise((res, rej) => {
+            db.query("SELECT * FROM manual_partners WHERE id_partner = ?", [id], (err, rows) => {
+              if (err) return rej(err);
+              res(rows[0] || null);
+            });
+          });
+        } else if (partner.type_partner === "application") {
+          details = await new Promise((res, rej) => {
+            db.query("SELECT * FROM application_partners WHERE id_partner = ?", [id], (err, rows) => {
+              if (err) return rej(err);
+              res(rows[0] || null);
+            });
+          });
+        } else if (partner.type_partner === "freelancer") {
+          details = await new Promise((res, rej) => {
+            db.query("SELECT * FROM partner_freelancers WHERE id_partner = ?", [id], (err, rows) => {
+              if (err) return rej(err);
+              res(rows[0] || null);
+            });
+          });
+        }
+        partner.details = details; // ✅ On attache les détails
 
-    const handleDetails = () => {
-      const vehiculeSql = `
-        SELECT DISTINCT v.* 
-        FROM type_vehicule v
-        INNER JOIN delivery_partner_vehicule pv ON v.IdVehicule = pv.vehicule_id
-        WHERE pv.partner_id = ?`;
+        // 3. Récupérer les véhicules
+        partner.vehicules = await new Promise((res, rej) => {
+          const vehiculeSql = `
+            SELECT DISTINCT v.* FROM type_vehicule v
+            INNER JOIN delivery_partner_vehicule pv ON v.IdVehicule = pv.vehicule_id
+            WHERE pv.partner_id = ?`;
+          db.query(vehiculeSql, [id], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
 
-      db.query(vehiculeSql, [id], (errVehicules, vehicules) => {
-        if (errVehicules) return callback(errVehicules);
-        partner.vehicules = vehicules || [];
+        // 4. Récupérer les zones
+        partner.zones = await new Promise((res, rej) => {
+          const zoneSql = `
+            SELECT z.* FROM zones z
+            INNER JOIN delivery_partner_zones dpz ON z.id_zone = dpz.zone_id
+            WHERE dpz.partner_id = ?`;
+          db.query(zoneSql, [id], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
 
-        // 🔹 Ajouter zones liées
-        const zoneSql = `
-          SELECT z.* 
-          FROM zones z
-          INNER JOIN delivery_partner_zones dpz ON z.id_zone = dpz.zone_id
-          WHERE dpz.partner_id = ?`;
-
-        db.query(zoneSql, [id], (errZones, zones) => {
-          if (errZones) return callback(errZones);
-          partner.zones = zones || [];
-
-          if (partner.type_partner === "manual") {
+        // 5. Récupérer les utilisateurs (seulement pour manual)
+        if (partner.type_partner === "manual") {
+          partner.users = await new Promise((res, rej) => {
             const livreursSql = `
-              SELECT u.*, l.* 
-              FROM livreurs l
+              SELECT u.*, l.* FROM livreurs l
               INNER JOIN users u ON u.id = l.user_id
               WHERE l.partner_id = ?`;
-
-            db.query(livreursSql, [id], (errLivreurs, livreurs) => {
-              if (errLivreurs) return callback(errLivreurs);
-              partner.users = livreurs || [];
-              callback(null, partner);
+            db.query(livreursSql, [id], (err, rows) => {
+              if (err) return rej(err);
+              res(rows || []);
             });
-          } else {
-            partner.users = [];
-            callback(null, partner);
-          }
-        });
-      });
-    };
+          });
+        } else {
+          partner.users = [];
+        }
 
-    if (partner.type_partner === "application") {
-      db.query("SELECT * FROM application_partners WHERE id_partner = ?", [id], (err2, child) => {
-        if (err2) return callback(err2);
-        partner.details = child[0] || null;
-        handleDetails();
-      });
-    } else if (partner.type_partner === "freelancer") {
-      db.query("SELECT * FROM partner_freelancers WHERE id_partner = ?", [id], (err2, child) => {
-        if (err2) return callback(err2);
-        partner.details = child[0] || null;
-        handleDetails();
-      });
-    } else if (partner.type_partner === "manual") {
-      db.query("SELECT * FROM manual_partners WHERE id_partner = ?", [id], (err2, child) => {
-        if (err2) return callback(err2);
-        partner.details = child[0] || null;
-        handleDetails();
-      });
-    } else {
-      handleDetails();
-    }
-  });
-},
+        // Tout est chargé, on renvoie l'objet complet
+        resolve(partner);
+
+      } catch (error) {
+        reject(error);
+      }
+    });
+  },
 
 
 

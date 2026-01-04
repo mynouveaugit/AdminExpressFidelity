@@ -66,32 +66,6 @@ updateByUserId: async (data) => {
 },
 
 
-   async getTasksByLivreurId(livreur_id) {
-    return new Promise((resolve, reject) => {
-      const sql = `
-        SELECT 
-          t.id AS task_id,
-          t.reference,
-          t.nomPartner,
-          t.tarif,
-          t.status,
-          t.date,
-          t.modeLivraison,
-          t.modePaiement,
-          m.id AS mission_id,
-          m.status AS mission_status
-        FROM missions m
-        JOIN mission_tasks mt ON m.id = mt.mission_id
-        JOIN tasks t ON mt.task_id = t.id
-        WHERE m.livreur_id = ?
-        ORDER BY t.date DESC
-      `;
-      db.query(sql, [livreur_id], (err, results) => {
-        if (err) reject(err);
-        else resolve(results);
-      });
-    });
-  },
 
    async getTasksByLivreurId(livreur_id) {
     return new Promise((resolve, reject) => {

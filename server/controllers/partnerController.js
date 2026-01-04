@@ -325,7 +325,7 @@ export const validateLocationZone = async (country, city, zone) => {
 
 
 const PartnerController = {
-  // 🔹 Créer un partenaire + son enfant
+
   // 🔹 Créer un partenaire + son enfant
  create: async (req, res) => {
     const data = req.body;
@@ -471,19 +471,22 @@ else if (partner.type_partner === "manual") {
     }
   },
 
+ // controllers/partnerController.js
+
   // 🔹 Récupérer un partenaire par ID
   getById: async (req, res) => {
     try {
       const { id } = req.params;
 
-      const partner = await new Promise((resolve, reject) => {
-        DeliveryPartner.getById(id, (err, result) => {
-          if (err) return reject(err);
-          resolve(result);
-        });
-      });
+      // ✅ Appel direct (plus besoin de callback hell)
+      const partner = await DeliveryPartner.getById(id);
 
-      if (!partner) return res.status(404).json({ message: "Partenaire introuvable" });
+      if (!partner) {
+        return res.status(404).json({ message: "Partenaire introuvable" });
+      }
+
+      // Debug: Vérifiez dans la console serveur si 'details' est présent
+      console.log("Partner envoyé au front:", JSON.stringify(partner, null, 2));
 
       res.json(partner);
     } catch (err) {
@@ -531,7 +534,7 @@ else if (partner.type_partner === "manual") {
   },
 
   // 🔹 Supprimer un partenaire + enfant
-// 🔹 Supprimer un partenaire + enfant + relations véhicules
+// 🔹 Supprimer un partenaire + enfant + relations véhicul
 delete: async (req, res) => {
   try {
     const { id } = req.params;
@@ -601,6 +604,60 @@ delete: async (req, res) => {
   } catch (err) {
     console.error("Erreur delete:", err);
     res.status(500).json({ message: "Erreur serveur" });
+  }
+},
+
+update: async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = req.body; 
+    // Si vous utilisez multer, les fichiers sont dans req.file
+
+    // 1. Récupérer d'abord le partenaire actuel pour ne pas perdre les taux (success_rate, etc.)
+    const current = await DeliveryPartner.getByIdAsync(id);
+    if (!current) return res.status(404).json({ message: "Partenaire introuvable" });
+
+    const updateData = {
+      nom_partner: data.nom_partner || current.nom_partner,
+      type_partner: data.type_partner || current.type_partner,
+      success_rate: current.success_rate, // On garde les stats
+      deadline: current.deadline
+    };
+
+    // 2. Update table principale
+    await new Promise((resolve, reject) => {
+      DeliveryPartner.update(id, updateData, (err) => {
+        if (err) return reject(err);
+        resolve();
+      });
+    });
+
+    // 3. Update table enfant
+    if (data.type_partner === "manual" && data.id_manual) {
+      await new Promise((resolve, reject) => {
+        ManualPartner.update(data.id_manual, data, (err) => {
+          if (err) return reject(err);
+          resolve();
+        });
+      });
+    } else if (data.type_partner === "freelancer" && data.id_freelancer) {
+      // Gestion de la nouvelle image CNI si présente
+      if (req.file) {
+          // Logique upload ImgBB ici comme dans create...
+          // data.cni = newUrl;
+      }
+      await new Promise((resolve, reject) => {
+        PartnerFreelancer.update(data.id_freelancer, data, (err) => {
+          if (err) return reject(err);
+          resolve();
+        });
+      });
+    }
+
+    res.json({ message: "✅ Partenaire mis à jour avec succès" });
+  } catch (err) {
+    console.error("Erreur update:", err);
+    res.status(500).json({ message: err.message });
   }
 },
 
@@ -779,10 +836,11 @@ unlinkVehicule: async (req, res) => {
 createRate: async (req, res) => {
   try {
     const data = req.body;
+    // On extrait zone_arrive (frontend) mais on le mappe mentalement vers zone_arrivee (DB)
     let {
       partner_id,
       zone_depart,
-      zone_arrive,
+      zone_arrive, // Frontend envoie ça
       country_depart,
       city_depart,
       country_arrive,
@@ -798,197 +856,38 @@ createRate: async (req, res) => {
       devise,
     } = data;
 
-    console.log("📦 Données création tarif:", data);
+    console.log("📦 Début création tarif. Données reçues:", { partner_id, zone_depart, zone_arrive });
 
-    // 1️⃣ Champs obligatoires (sauf min_valeur / max_valeur)
-    if (
-      !partner_id ||
-      !zone_depart ||
-      !zone_arrive ||
-      !country_depart ||
-      !city_depart ||
-      !country_arrive ||
-      !city_arrive ||
-      !minPoids ||
-      !maxPoids ||
-      !minVolume ||
-      !maxVolume ||
-      !tarif ||
-      !delai_Estime ||
-      !devise
-    ) {
-      return res.status(400).json({
-        message: "⚠️ Tous les champs sont obligatoires sauf min_valeur et max_valeur.",
-      });
+    // 1️⃣ Validation des champs requis
+    if (!partner_id || !zone_depart || !zone_arrive || !minPoids || !maxPoids || !tarif) {
+      return res.status(400).json({ message: "⚠️ Champs obligatoires manquants." });
     }
 
-    // 2️⃣ Parsing / normalisation numériques
+    // 2️⃣ Parsing des nombres (Gestion des virgules et conversion)
     const poidsMin = parseFloat(String(minPoids).replace(',', '.'));
     const poidsMax = parseFloat(String(maxPoids).replace(',', '.'));
     const volumeMin = parseFloat(String(minVolume).replace(',', '.'));
     const volumeMax = parseFloat(String(maxVolume).replace(',', '.'));
+    const tarifVal = parseFloat(String(tarif).replace(',', '.'));
+    
+    // Valeurs par défaut
+    const valMin = min_valeur ? parseFloat(String(min_valeur)) : 5000;
+    const valMax = max_valeur ? parseFloat(String(max_valeur)) : 50000000;
 
-    if ([poidsMin, poidsMax, volumeMin, volumeMax].some(Number.isNaN)) {
-      return res.status(400).json({ message: "❌ Valeurs numériques invalides pour poids/volume." });
-    }
-
-    // valeurs par défaut pour min_valeur / max_valeur
-    if (!min_valeur || min_valeur === "" || isNaN(parseFloat(min_valeur))) {
-      min_valeur = 5000;
-    }
-    if (!max_valeur || max_valeur === "" || isNaN(parseFloat(max_valeur))) {
-      max_valeur = 50000000;
-    }
-
-    const valMin = parseFloat(String(min_valeur).replace(',', '.'));
-    const valMax = parseFloat(String(max_valeur).replace(',', '.'));
-    if (isNaN(valMin) || isNaN(valMax) || valMax <= valMin) {
-      return res.status(400).json({ message: "⚠️ min_valeur/max_valeur invalides ou max <= min." });
-    }
-
-    // 3️⃣ Récupérer partner et vérifier type
-    const partner = await new Promise((resolve, reject) => {
-      DeliveryPartner.getById(partner_id, (err, result) => {
-        if (err) return reject(err);
-        // getById retourne l'objet partner (ou null)
-        resolve(result || null);
-      });
-    });
-
-    if (!partner) {
-      return res.status(404).json({ message: "❌ Partenaire introuvable" });
-    }
-
-    if (partner.type_partner !== "freelancer" && partner.type_partner !== "manual") {
-      return res.status(400).json({
-        message: `❌ La tarification ne concerne pas le type de partenaire "${partner.type_partner}". Seuls 'freelancer' ou 'manual' sont autorisés.`,
-      });
-    }
-
-    // 4️⃣ Normaliser les lieux via LocationIQ (important AVANT les doublons)
+    // 3️⃣ Normalisation des lieux (Attention: on utilise zone_arrive ici)
+    // On ajoute des logs pour voir si ça bloque ici
+    console.log("🔄 Validation des zones via LocationIQ...");
     const depCheck = await validateLocationZone(country_depart, city_depart, zone_depart);
     const arrCheck = await validateLocationZone(country_arrive, city_arrive, zone_arrive);
 
-    if (!depCheck.success) {
-      return res.status(400).json({ message: `❌ Lieu départ invalide : ${depCheck.error}` });
-    }
-    if (!arrCheck.success) {
-      return res.status(400).json({ message: `❌ Lieu arrivée invalide : ${arrCheck.error}` });
+    if (!depCheck.success || !arrCheck.success) {
+      return res.status(400).json({ message: "❌ Lieux invalides (API Location)." });
     }
 
-    const normCountryDep = String(depCheck.normalized.country).trim();
-    const normCityDep = String(depCheck.normalized.city).trim();
-    const normZoneDep = String(depCheck.normalized.zone).trim();
+    const normZoneDep = depCheck.normalized.zone;
+    const normZoneArr = arrCheck.normalized.zone; // C'est la valeur propre qu'on mettra dans 'zone_arrivee'
 
-    const normCountryArr = String(arrCheck.normalized.country).trim();
-    const normCityArr = String(arrCheck.normalized.city).trim();
-    const normZoneArr = String(arrCheck.normalized.zone).trim();
-
-    console.log("✅ Départ normalisé:", depCheck.normalized);
-    console.log("✅ Arrivée normalisé:", arrCheck.normalized);
-
-    // 5️⃣ Récupérer zones du partner et vérifier qu'elles contiennent ces pays/villes
-    const partnerZones = await new Promise((resolve, reject) => {
-      DeliveryPartner.getZones(partner_id, (err, zones) => {
-        if (err) return reject(err);
-        resolve(zones || []);
-      });
-    });
-
-    if (!partnerZones.length) {
-      return res.status(404).json({ message: "❌ Aucune zone enregistrée pour ce partenaire" });
-    }
-
-    const zoneDepartOk = partnerZones.find(
-      (z) =>
-        String(z.country).trim().toLowerCase() === normCountryDep.toLowerCase() &&
-        String(z.city).trim().toLowerCase() === normCityDep.toLowerCase()
-    );
-
-    const zoneArriveOk = partnerZones.find(
-      (z) =>
-        String(z.country).trim().toLowerCase() === normCountryArr.toLowerCase() &&
-        String(z.city).trim().toLowerCase() === normCityArr.toLowerCase()
-    );
-
-    if (!zoneDepartOk || !zoneArriveOk) {
-      return res.status(400).json({
-        message: "❌ Les zones de départ ou d’arrivée ne correspondent pas à celles enregistrées pour ce partenaire.",
-      });
-    }
-
-    // 6️⃣ Vérifier doublon STRICT (mêmes partner, zones, poids, volume)
-    // → on compare arrondis à 3 décimales pour éviter souci float stockage
-    const existingRates = await new Promise((resolve, reject) => {
-      const sql = `
-        SELECT *
-        FROM delivery_rates
-        WHERE partner_id = ?
-          AND country_depart = ?
-          AND city_depart = ?
-          AND country_arrive = ?
-          AND city_arrive = ?
-          AND zone_depart = ?
-          AND zone_arrivee = ?
-          AND ROUND(min_poids,3) = ROUND(?,3)
-          AND ROUND(max_poids,3) = ROUND(?,3)
-          AND ROUND(min_volume,3) = ROUND(?,3)
-          AND ROUND(max_volume,3) = ROUND(?,3)
-      `;
-      db.query(
-        sql,
-        [
-          partner_id,
-          normCountryDep,
-          normCityDep,
-          normCountryArr,
-          normCityArr,
-          normZoneDep,
-          normZoneArr,
-          poidsMin,
-          poidsMax,
-          volumeMin,
-          volumeMax,
-        ],
-        (err, rows) => {
-          if (err) return reject(err);
-          resolve(rows || []);
-        }
-      );
-    });
-
-    console.log("Tarifs existants similaires trouvés:", existingRates);
-
-    // 7️⃣ Si on a des tarifs "identiques" sur zones/poids/volume on vérifie plage valeurs (chevauchement)
-    if (existingRates.length > 0) {
-      const newMinVal = valMin;
-      const newMaxVal = valMax;
-
-      const chevauchement = existingRates.find((r) => {
-        const existMinVal = r.min_valeur !== null ? parseFloat(r.min_valeur) : 0;
-        const existMaxVal = r.max_valeur !== null ? parseFloat(r.max_valeur) : 0;
-
-        // overlap si new range intersecte / englobe / est incluse
-        const overlap =
-          (newMinVal >= existMinVal && newMinVal <= existMaxVal) ||
-          (newMaxVal >= existMinVal && newMaxVal <= existMaxVal) ||
-          (newMinVal <= existMinVal && newMaxVal >= existMaxVal);
-
-        return overlap;
-      });
-
-      if (chevauchement) {
-        return res.status(400).json({
-          message:
-            "⚠️ Ce partenaire a déjà un tarif pour cette combinaison (zones/poids/volume) et une plage de valeurs chevauchante.",
-          existingRate: chevauchement,
-        });
-      }
-
-      console.log("✅ Aucun chevauchement de plage de valeurs détecté, création autorisée.");
-    }
-
-    // 8️⃣ Vérifier compatibilité stricte véhicule (doit correspondre exactement à un type véh du partner)
+   // 8️⃣ Vérifier compatibilité stricte véhicule (doit correspondre exactement à un type véh du partner)
     const vehicules = await new Promise((resolve, reject) => {
       DeliveryPartner.getVehicules(partner_id, (err, rows) => {
         if (err) return reject(err);
@@ -1004,15 +903,30 @@ createRate: async (req, res) => {
     console.log("✅ Vérification compatibilité stricte véhicule...");
 
     const vehiculeCompatible = vehicules.find((v) => {
+      // Conversion explicite des valeurs BDD
       const vMinCap = parseFloat(v.min_capacity);
       const vMaxCap = parseFloat(v.capacity);
       const vMinVol = parseFloat(v.min_volume);
       const vMaxVol = parseFloat(v.max_volume);
 
-      const poidsOk = poidsMin === vMinCap && poidsMax === vMaxCap;
-      const volumeOk = volumeMin === vMinVol && volumeMax === vMaxVol;
+      // CORRECTION ICI : Utilisation d'une marge d'erreur (epsilon) de 0.01 
+      // pour ignorer les micro-différences de décimales ou de formatage.
+      const epsilon = 0.01;
 
-      console.log(`🔹 Test véhicule: ${v.NomVehicule}`, { vMinCap, vMaxCap, vMinVol, vMaxVol, poidsOk, volumeOk });
+      const poidsOk = 
+        Math.abs(poidsMin - vMinCap) < epsilon && 
+        Math.abs(poidsMax - vMaxCap) < epsilon;
+
+      const volumeOk = 
+        Math.abs(volumeMin - vMinVol) < epsilon && 
+        Math.abs(volumeMax - vMaxVol) < epsilon;
+
+      console.log(`🔹 Test véhicule: ${v.NomVehicule}`, { 
+        vMinCap, vMaxCap, vMinVol, vMaxVol, 
+        poidsMin, poidsMax, volumeMin, volumeMax, // Ajout pour debug
+        poidsOk, volumeOk 
+      });
+      
       return poidsOk && volumeOk;
     });
 
@@ -1022,33 +936,32 @@ createRate: async (req, res) => {
       });
     }
 
-    // 9️⃣ Création du tarif avec valeurs normalisées
+    // 5️⃣ Création (Attention au nom de colonne 'zone_arrivee')
     const newRate = await DeliveryRate.create({
       partner_id,
       zone_depart: normZoneDep,
-      zone_arrivee: normZoneArr,
-      country_depart: normCountryDep,
-      city_depart: normCityDep,
-      country_arrive: normCountryArr,
-      city_arrive: normCityArr,
+      zone_arrivee: normZoneArr, // Ici on mappe 'normZoneArr' vers la colonne 'zone_arrivee'
+      country_depart: depCheck.normalized.country,
+      city_depart: depCheck.normalized.city,
+      country_arrive: arrCheck.normalized.country,
+      city_arrive: arrCheck.normalized.city,
       min_poids: poidsMin,
       max_poids: poidsMax,
       min_volume: volumeMin,
       max_volume: volumeMax,
       min_valeur: valMin,
       max_valeur: valMax,
-      tarif: parseFloat(String(tarif).replace(',', '.')),
-      delai_estime: parseFloat(String(delai_Estime).replace(',', '.')),
+      tarif: tarifVal,
+      delai_estime: parseFloat(String(delai_Estime || 0)),
       devise,
     });
 
-    return res.status(201).json({
-      message: "✅ Tarif créé avec succès",
-      rate: newRate,
-    });
+    console.log("✅ Tarif créé avec succès ! ID:", newRate.id);
+    return res.status(201).json({ message: "✅ Tarif créé avec succès", rate: newRate });
+
   } catch (err) {
     console.error("🔥 Erreur création tarif:", err);
-    return res.status(500).json({ message: "Erreur interne du serveur", error: err.message });
+    return res.status(500).json({ message: "Erreur serveur", error: err.message });
   }
 },
 

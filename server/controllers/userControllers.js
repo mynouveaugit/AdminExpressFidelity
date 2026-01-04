@@ -847,6 +847,39 @@ export const getTasksForLivreur = async (req, res) => {
   }
 };
 
+export const updatePassword = async (req, res) => {
+  const { id } = req.params;
+  const { oldPassword, newPassword } = req.body;
+
+  try {
+    // 1. Récupérer l'utilisateur pour vérifier l'ancien mot de passe
+    const user = await new Promise((resolve, reject) => {
+      User.findById(id, (err, result) => {
+        if (err) reject(err);
+        resolve(result.length > 0 ? result[0] : null);
+      });
+    });
+
+    if (!user) return res.status(404).json({ success: false, message: "Utilisateur non trouvé" });
+
+    // 2. Vérifier si l'ancien mot de passe est correct
+    const isMatch = await bcrypt.compare(oldPassword, user.password);
+    if (!isMatch) {
+      return res.status(401).json({ success: false, message: "L'ancien mot de passe est incorrect" });
+    }
+
+    // 3. Hacher le nouveau mot de passe
+    const salt = await bcrypt.genSalt(10);
+    const hashedPassword = await bcrypt.hash(newPassword, salt);
+
+    // 4. Mettre à jour en BDD
+    await User.updateById(id, { password: hashedPassword });
+
+    res.json({ success: true, message: "Mot de passe mis à jour avec succès" });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+};
 
 
 

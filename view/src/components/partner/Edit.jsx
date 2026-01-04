@@ -9,6 +9,9 @@ const EditPartner = () => {
 
   const [loading, setLoading] = useState(false);
   const [partnerLoaded, setPartnerLoaded] = useState(false);
+  
+  // ✅ AJOUT : State pour stocker l'ID de l'enfant (id_manual, id_freelancer, id_app)
+  const [childId, setChildId] = useState(""); 
 
   // Champs communs
   const [nomPartner, setNomPartner] = useState("");
@@ -30,7 +33,7 @@ const EditPartner = () => {
   const [numeroImmatricule, setNumeroImmatricule] = useState("");
 
   const [cniFile, setCniFile] = useState(null);
-  const [cniPreview, setCniPreview] = useState(""); // ✅ URL CNI existante
+  const [cniPreview, setCniPreview] = useState("");
   const [caution, setCaution] = useState("");
 
   useEffect(() => {
@@ -42,8 +45,14 @@ const EditPartner = () => {
 
         const p = res.data;
         console.log("Données partenaire récupérées:", p);
-        setNomPartner(p.nom_partner);
-        setTypePartner(p.type_partner);
+        
+        setNomPartner(p.nom_partner || "");
+        setTypePartner(p.type_partner || "");
+
+        // ✅ RECUPERATION DE L'ID ENFANT
+        if (p.details) {
+           setChildId(p.details.id_manual || p.details.id_freelancer || p.details.id_app || "");
+        }
 
         if (p.type_partner === "application" && p.details) {
           setCreateRequestTask(p.details.create_request_task || "");
@@ -66,7 +75,7 @@ const EditPartner = () => {
           setAdresseStructure(p.details.adresse_structure || "");
           setContactStructure(p.details.contact_structure || "");
           setCaution(p.details.caution || "");
-          setCniPreview(p.details.cni || ""); // ✅ on garde l'image existante
+          setCniPreview(p.details.cni || ""); 
         }
 
         setPartnerLoaded(true);
@@ -89,7 +98,9 @@ const EditPartner = () => {
       formData.append("nom_partner", nomPartner);
       formData.append("type_partner", typePartner);
 
+      // ✅ ENVOI DE L'ID ENFANT POUR QUE LE BACKEND SACHE QUOI MODIFIER
       if (typePartner === "application") {
+        formData.append("id_app", childId); // Important
         formData.append("create_request_task", createRequestTask);
         formData.append("fetch_request_task", fetchRequestTask);
         formData.append("get_order_request", getOrderRequest);
@@ -100,6 +111,7 @@ const EditPartner = () => {
       }
 
       if (typePartner === "manual") {
+        formData.append("id_manual", childId); // Important
         formData.append("nom_structure", nomStructure);
         formData.append("adresse_structure", adresseStructure);
         formData.append("contact_structure", contactStructure);
@@ -107,7 +119,8 @@ const EditPartner = () => {
       }
 
       if (typePartner === "freelancer") {
-        if (cniFile) formData.append("cni", cniFile); // Optionnel
+        formData.append("id_freelancer", childId); // Important
+        if (cniFile) formData.append("cni", cniFile);
         formData.append("caution", caution);
         formData.append("adresse_structure", adresseStructure);
         formData.append("contact_structure", contactStructure);
@@ -151,13 +164,74 @@ const EditPartner = () => {
       >
         <h2 className="text-2xl font-bold mb-6">Modifier un Partenaire</h2>
 
-        {/* Champs communs */}
-        {/* ... (inchangé) */}
+        {/* ✅✅✅ SECTION RESTAURÉE : CHAMPS COMMUNS ✅✅✅ */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+          <div>
+            <label className="block text-gray-700 font-bold mb-2">Nom du Partenaire</label>
+            <input
+              type="text"
+              value={nomPartner}
+              onChange={(e) => setNomPartner(e.target.value)}
+              className="w-full p-2 border rounded-md"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-gray-700 font-bold mb-2">Type de Partenaire</label>
+            <select
+              value={typePartner}
+              onChange={(e) => setTypePartner(e.target.value)}
+              className="w-full p-2 border rounded-md"
+              disabled // Généralement on évite de changer le type lors d'une édition
+            >
+              <option value="manual">Manual</option>
+              <option value="application">Application</option>
+              <option value="freelancer">Freelancer</option>
+            </select>
+          </div>
+        </div>
 
-        {/* Freelancer */}
+        {/* ✅✅✅ SECTION AJOUTÉE : MANUAL ✅✅✅ */}
+        {typePartner === "manual" && (
+          <div className="bg-orange-50 p-4 rounded-lg mb-6 border border-orange-200">
+            <h3 className="font-semibold mb-3 text-orange-800">Détails Manual</h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block mb-1 text-sm">Nom Structure</label>
+                <input value={nomStructure} onChange={(e) => setNomStructure(e.target.value)} className="w-full p-2 border rounded" />
+              </div>
+              <div>
+                <label className="block mb-1 text-sm">N° Immatriculation</label>
+                <input value={numeroImmatricule} onChange={(e) => setNumeroImmatricule(e.target.value)} className="w-full p-2 border rounded" />
+              </div>
+              <div>
+                <label className="block mb-1 text-sm">Adresse</label>
+                <input value={adresseStructure} onChange={(e) => setAdresseStructure(e.target.value)} className="w-full p-2 border rounded" />
+              </div>
+              <div>
+                <label className="block mb-1 text-sm">Contact</label>
+                <input value={contactStructure} onChange={(e) => setContactStructure(e.target.value)} className="w-full p-2 border rounded" />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ✅✅✅ SECTION AJOUTÉE : APPLICATION ✅✅✅ */}
+        {typePartner === "application" && (
+          <div className="bg-blue-50 p-4 rounded-lg mb-6 border border-blue-200">
+            <h3 className="font-semibold mb-3 text-blue-800">Détails API Application</h3>
+            <div className="grid grid-cols-1 gap-4">
+               <div><label className="block text-sm">URL Webhook</label><input value={webhookUrl} onChange={(e)=>setWebhookUrl(e.target.value)} className="w-full p-2 border rounded"/></div>
+               <div><label className="block text-sm">Token</label><input value={token} onChange={(e)=>setToken(e.target.value)} className="w-full p-2 border rounded"/></div>
+               {/* Ajoutez les autres champs API ici si nécessaire */}
+            </div>
+          </div>
+        )}
+
+        {/* ✅ SECTION EXISTANTE : FREELANCER */}
         {typePartner === "freelancer" && (
-          <div className="bg-gray-50 p-4 rounded-lg mb-6">
-            <h3 className="font-semibold mb-3">Détails Freelancer</h3>
+          <div className="bg-gray-50 p-4 rounded-lg mb-6 border border-gray-200">
+            <h3 className="font-semibold mb-3 text-gray-700">Détails Freelancer</h3>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block mb-2">Carte d’identité (CNI)</label>
@@ -168,18 +242,20 @@ const EditPartner = () => {
                   onChange={(e) => setCniFile(e.target.files[0])}
                   className="p-2 border rounded-md w-full"
                 />
-                {/* ✅ Affichage de l'image existante */}
                 {cniPreview && (
-                  <img
-                    src={cniPreview}
-                    alt="CNI actuelle"
-                    className="mt-3 rounded-md border w-48 h-auto shadow-md"
-                  />
+                  <div className="mt-2">
+                    <p className="text-xs text-gray-500">Image actuelle :</p>
+                    <img
+                      src={cniPreview}
+                      alt="CNI actuelle"
+                      className="mt-1 rounded-md border w-32 h-auto shadow-sm"
+                    />
+                  </div>
                 )}
               </div>
               <div>
-                <label className="block mb-2">Caution</label>
-                <input value={caution} onChange={(e) => setCaution(e.target.value)} className="p-2 border rounded-md w-full"/>
+                <label className="block mb-2">Caution (F CFA)</label>
+                <input type="number" value={caution} onChange={(e) => setCaution(e.target.value)} className="p-2 border rounded-md w-full"/>
               </div>
               <div>
                 <label className="block mb-2">Adresse</label>
@@ -193,7 +269,7 @@ const EditPartner = () => {
           </div>
         )}
 
-        <button type="submit" className="w-full mt-5 bg-green-600 hover:bg-green-800 text-white font-bold py-2 px-4 rounded-md">
+        <button type="submit" className="w-full mt-5 bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-md shadow-lg transition duration-200">
           {loading ? "Mise à jour en cours..." : "Mettre à jour le Partenaire"}
         </button>
       </form>

@@ -35,7 +35,6 @@ const TaskController = {
         products,   
       } = req.body;
 
-      // Seul console.log conservé comme demandé
       console.log("Données reçues pour la création de tâche :", req.body);
 
       // --- LOGIQUE UNIFIÉE POUR LE CLIENT ET LE PICKUP ---
@@ -43,8 +42,9 @@ const TaskController = {
       let pickupUser;
       let totalWeightKg = 0;
       let itemsToDeliver = [];
-      let currentReference = reference || uuidv4(); 
+      let currentReference = reference || uuidv4(); // La référence unique pour LA COMMANDE
       let currentPickupId = null;
+
       // VÉRIFICATION MINIMALE
       if (!modeLivraison || !modePaiement) {
         return res.status(400).json({ message: "Les modes de livraison et de paiement sont requis." });
@@ -52,13 +52,13 @@ const TaskController = {
 
       if (modeLivraison === "home" && modePaiement !== "mobilemoney") {
         return res.status(400).json({
-          message: "Non-conformité : pour une livraison à domicile (home), le mode de paiement doit être 'mobilemoney' ou 'payed' si vous ajustez la vérification."
+          message: "Non-conformité : pour une livraison à domicile (home), le mode de paiement doit être 'mobilemoney'."
         });
       }
 
-      // --- NOUVELLE LOGIQUE (FLUTTER) ---
+      // --- LOGIQUE FLUTTER (Nouveau format) ---
       if (receiver && pickup && products && products.length > 0) {
-        currentPickupId = pickup.id
+        currentPickupId = pickup.id;
        
         client = {
             name: receiver.name,
@@ -92,15 +92,15 @@ const TaskController = {
         }
 
       } 
-      // --- ANCIENNE LOGIQUE (WEB) ---
+      // --- LOGIQUE WEB (Ancien format) ---
       else if (reference && pickupId) {
          currentPickupId = pickupId;
 
         const existingTask = await TaskDelivery.checkExistingTaskByReference(reference);
         if (existingTask) {
           let message = existingTask.statut === "picked_up" 
-            ? "Cette commande est déjà en cours de traitement (livraison en cours de livraison)." 
-            : "Cette commande a déjà été livrée avec succès.";
+            ? "Cette commande est déjà en cours de traitement." 
+            : "Cette commande a déjà été livrée.";
           return res.status(409).json({ success: false, message, code: existingTask.statut });
         }
 
@@ -134,20 +134,13 @@ const TaskController = {
           return res.status(404).json({ message: "Utilisateur pickup introuvable." });
         }
         
-        if (!["agency", "seller"].includes(pickupUser.role)) {
-          return res.status(400).json({ message: "Le pickupId doit être un utilisateur de type 'agency' ou 'seller'." });
-        }
-        if (pickupUser.role === "agency" && pickupUser.details.can_pickup !== 1) {
-          return res.status(403).json({ message: "Cette agence ne peut pas effectuer de pickup." });
-        }
-        
       } else {
           return res.status(400).json({ 
-              message: "Données requises manquantes. Fournissez (reference et pickupId) ou (receiver, pickup et products)." 
+              message: "Données requises manquantes." 
           });
       }
 
-      // --- LOGIQUE COMMUNE ---
+      // --- LOGIQUE COMMUNE (Récepteur, Véhicule) ---
       let receptorUser = null;
       if (receptorId) {
         receptorUser = await new Promise((resolve, reject) => {
@@ -156,14 +149,6 @@ const TaskController = {
             else resolve(result[0]);
           });
         });
-
-        if (!receptorUser) {
-          return res.status(404).json({ message: "Utilisateur récepteur introuvable." });
-        }
-
-        if (receptorUser.role == "agency" && receptorUser.details.can_receive !== 1) {
-          return res.status(403).json({ message: "Cette agence ne peut pas recevoir de livraison." });
-        }
       }
 
       const allVehicules = await new Promise((resolve, reject) => {
@@ -173,10 +158,6 @@ const TaskController = {
         });
       });
 
-      if (!allVehicules || allVehicules.length === 0) {
-        return res.status(404).json({ message: "Aucun type de véhicule enregistré dans la base." });
-      }
-
       const vehiculeAdapte = allVehicules.find(
         v => totalWeightKg >= v.min_capacity && totalWeightKg <= v.capacity
       );
@@ -184,10 +165,10 @@ const TaskController = {
       if (!vehiculeAdapte) {
         return res.status(400).json({
           message: `Aucun véhicule adapté pour un poids total de ${totalWeightKg} kg.`,
-          suggestion: "Veuillez enregistrer un véhicule couvrant cette plage de poids."
         });
       }
 
+      // 1. Récupération des partenaires
       const partenairesDisponibles = await getPartnerOptionsWithTarif(
         pickupUser,
         client,
@@ -203,6 +184,7 @@ const TaskController = {
         });
       }
 
+      // 2. Classement des partenaires (Récupération de bestPartner et rankedPartners)
       const { bestPartner, rankedPartners } = await findBestPartner(
         partenairesDisponibles,
         client,
@@ -211,7 +193,10 @@ const TaskController = {
         currentReference,
         fragile
       );
-      console.log("best partner: ", rankedPartners);
+      
+      console.log("Liste des partenaires classés : ", rankedPartners);
+
+      // --- MODIFICATION ICI : CRÉATION MULTIPLE ---
 
       const typeColis = fragile ? "fragile" : "standard";
 
@@ -223,7 +208,7 @@ const TaskController = {
       };
 
       const deliveryData = {
-        idPickup: currentPickupId, // ⬅️ ON AJOUTE L'ID ICI
+        idPickup: currentPickupId,
         adressePickup: pickupUser.address || "",
         contactPickup: pickupUser.phone_number || "",
         adresseLivraison: client.address || "",
@@ -234,28 +219,61 @@ const TaskController = {
         modeLivraison: modeLivraison,
         hours: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
         date: new Date().toISOString().split("T")[0],
-        reference: currentReference,
+        reference: currentReference, // IMPORTANT : La même référence pour tous
       };
 
-      const newTask = await createTaskDeliveryFromBestPartner(
-        clientData,
-        rankedPartners,
-        itemsToDeliver,
-        deliveryData,
-        receptorUser
-      );
+      // 3. Filtrer les partenaires valides (ceux qui ont un livreur et un score > 0)
+      // Selon vos logs, le dernier a "Livreur: N/A" et score 0, on doit l'exclure.
+      const validPartners = rankedPartners.filter(p => p.livreur && p.livreur.user_id && p.score > 0);
 
-      if (!newTask.success) {
-        return res.status(400).json({ success: false, message: newTask.message });
+      if (validPartners.length === 0) {
+        return res.status(400).json({ message: "Aucun livreur valide trouvé dans la liste des partenaires." });
       }
+
+      let createdTasksList = [];
+
+      // 4. Boucle sur chaque partenaire valide pour créer une tâche
+      for (const partnerCandidate of validPartners) {
+        try {
+          // Astuce : On passe un tableau contenant UNIQUEMENT ce partenaire à la fonction existante.
+          // Ainsi, la fonction le considérera comme le "meilleur" (le seul) et créera la tâche pour lui.
+          const singlePartnerList = [partnerCandidate];
+
+          const newTaskResult = await createTaskDeliveryFromBestPartner(
+            clientData,
+            singlePartnerList, // On passe une liste de 1 pour forcer ce livreur
+            itemsToDeliver,
+            deliveryData,
+            receptorUser
+          );
+
+          if (newTaskResult.success) {
+            createdTasksList.push(newTaskResult.task);
+          }
+        } catch (innerError) {
+          console.error(`Erreur lors de la création pour le livreur ${partnerCandidate.livreur.name}:`, innerError.message);
+          // On continue la boucle même si un échoue
+        }
+      }
+
+    if (createdTasksList.length === 0) {
+        return res.status(500).json({ success: false, message: "Échec de la création des tâches pour tous les livreurs." });
+      }
+
+      // 5. Réponse finale simplifiée (Modification demandée)
+      // On récupère les infos du premier élément car le tarif et la référence sont identiques pour tous.
+      const taskInfo = createdTasksList[0];
 
       res.status(201).json({
         success: true,
-        message: "Tâche de livraison créée avec succès",
-        task: newTask.task
+        message: "Tâches de livraison créées avec succès.",
+        reference: currentReference, // La référence unique de la commande
+        tarif: taskInfo.tarif,       // Le tarif (identique pour tous)
+        statut: taskInfo.statut      // Le statut initial (ex: 'pending')
       });
 
     } catch (error) {
+      console.error("Erreur globale create task:", error);
       res.status(500).json({ message: "Erreur serveur", error: error.message });
     }
   },
@@ -294,7 +312,7 @@ getTasksBySellerId: async (req, res) => {
 // ✅ Récupérer les tâches assignées à un livreur spécifique
 getTasksByDeliveryId: async (req, res) => {
   try {
-    console.log("i'm here")
+    
     const { id } = req.params; // L'ID du livreur (id_delivery)
 
     if (!id) {
@@ -324,6 +342,10 @@ getTasksByDeliveryId: async (req, res) => {
 
 respondToTask: async (req, res) => {
     try {
+
+
+
+
       const { idTask } = req.params; // ID de la tâche depuis l'URL
       const { idDelivery, action } = req.body; // ID livreur et action ('accept' ou 'refuse') depuis le body
 
@@ -360,6 +382,128 @@ respondToTask: async (req, res) => {
     } catch (error) {
       console.error("Erreur respondToTask:", error);
       res.status(500).json({ success: false, message: "Erreur serveur.", error: error.message });
+    }
+  },
+
+// ✅ Route : /pickup-by-code
+  pickupByCode: async (req, res) => {
+    try {
+      console.log("log pickupByCode called with body:", req.body)
+      const { idDelivery, shortCode } = req.body;
+
+      if (!idDelivery || !shortCode) {
+        return res.status(400).json({ success: false, message: "Données manquantes." });
+      }
+      console.log(`Livreur ${idDelivery} tente de valider le code : ${shortCode}`);
+
+      // 1. On cherche les tâches qui correspondent à ce bout de référence
+      const matches = await TaskDelivery.pickupTaskByReferenceCode(idDelivery, shortCode);
+
+      // --- CAS 1 : AUCUNE CORRESPONDANCE ---
+      if (!matches || matches.length === 0) {
+        return res.status(404).json({ 
+          success: false, 
+          message: "Aucune commande trouvée avec cette référence." 
+        });
+      }
+
+      // --- CAS 2 : TROP DE CORRESPONDANCES (DOUBLONS) ---
+      // Si on a trouvé plus d'une tâche avec ces 5 caractères, on demande plus de précision
+      if (matches.length > 1) {
+        return res.status(409).json({ 
+          success: false, 
+          action: "increase_precision", // Flag pour ton app Flutter
+          message: "Référence ambiguë. Veuillez entrer le 6ème caractère." 
+        });
+      }
+
+      // --- CAS 3 : UNE SEULE CORRESPONDANCE (BINGO) ---
+      const taskToValidate = matches[0];
+
+      // On met à jour le statut
+      await TaskDelivery.updateStatus(taskToValidate.id_task_delivery, "picked_up");
+      // 3. 🧹 NETTOYAGE : On supprime les tâches des autres livreurs pour cette référence
+    // On utilise la référence complète (taskToValidate.reference)
+    await TaskDelivery.deleteOthersByReference(taskToValidate.reference, idDelivery);
+
+    console.log(`Nettoyage effectué pour la référence : ${taskToValidate.reference}`);
+
+      return res.status(200).json({
+        success: true,
+        message: "Code validé ! Colis récupéré.",
+        task: taskToValidate
+      });
+
+    } catch (error) {
+      console.error("Erreur pickupByCode:", error);
+      return res.status(500).json({ success: false, message: "Erreur serveur." });
+    }
+  },
+
+  // Dans taskController.js
+
+  // ✅ Route : /delivery-success
+  deliverySuccess: async (req, res) => {
+    try {
+      const { idDelivery, shortCode } = req.body;
+
+      if (!idDelivery || !shortCode) {
+        return res.status(400).json({ success: false, message: "Données manquantes." });
+      }
+
+      // 1. On cherche les tâches "récupérées" qui correspondent au code
+      const matches = await TaskDelivery.deliverTaskByReferenceCode(idDelivery, shortCode);
+
+      if (!matches || matches.length === 0) {
+        return res.status(404).json({ 
+          success: false, 
+          message: "Aucune commande en cours de livraison trouvée avec ce code." 
+        });
+      }
+
+      if (matches.length > 1) {
+        return res.status(409).json({ 
+          success: false, 
+          action: "increase_precision",
+          message: "Plusieurs colis correspondent. Tapez un caractère de plus." 
+        });
+      }
+
+      const taskToDeliver = matches[0];
+
+      // 2. Mise à jour en statut 'delivered'
+      await TaskDelivery.updateStatus(taskToDeliver.id_task_delivery, "delivered");
+
+      return res.status(200).json({
+        success: true,
+        message: "Livraison validée avec succès !",
+        task: taskToDeliver
+      });
+
+    } catch (error) {
+      console.error("Erreur deliverySuccess:", error);
+      return res.status(500).json({ success: false, message: "Erreur serveur." });
+    }
+  },
+
+
+  // Dans taskController.js
+
+  failDelivery: async (req, res) => {
+    try {
+      const { id } = req.params;
+      
+      // On met à jour le statut en 'failed'
+      // Optionnel : Vous pourriez recevoir un motif d'échec dans le req.body
+      await TaskDelivery.updateStatus(id, "failed");
+
+      res.status(200).json({ 
+        success: true, 
+        message: "La livraison a été marquée comme échouée." 
+      });
+    } catch (error) {
+      console.error("Erreur failDelivery:", error);
+      res.status(500).json({ success: false, message: "Erreur serveur lors du marquage d'échec." });
     }
   },
 
@@ -1008,8 +1152,10 @@ TaskController.getById = async (req, res) => {
 
 TaskController.updateStatus = async (req, res) => {
   try {
+    console.log("here")
     const { id } = req.params;
     const { statut } = req.body;
+    console.log("id,statut: ", id, statut)
 
     // Seul log autorisé : paramètres d'entrée
     console.log("Requête de mise à jour statut - ID:", id, "Nouveau statut:", statut);
@@ -1067,6 +1213,25 @@ TaskController.updateStatus = async (req, res) => {
 
 
 
+
+TaskController.cancelTask = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const task = await TaskDelivery.getById(id);
+    if (!task) return res.status(404).json({ message: "Tâche non trouvée" });
+
+    // Empêcher l'annulation si déjà livré
+    if (task.statut === 'delivered') {
+      return res.status(400).json({ message: "Impossible d'annuler une commande déjà livrée" });
+    }
+
+    await TaskDelivery.cancelTask(id);
+    res.status(200).json({ success: true, message: "Livraison annulée avec succès" });
+  } catch (error) {
+    res.status(500).json({ message: "Erreur lors de l'annulation" });
+  }
+};
 
 
 

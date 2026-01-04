@@ -17,11 +17,14 @@ router.get('/delivery/:id', TaskController.getTasksByDeliveryId);
 router.get("/:id", TaskController.getById);
 // ✅ Créer une tâche de livraison (tout vient du body)
 router.post("/", TaskController.createTask);
+// ✅ Route pour scanner/entrer le code de récupération (Pick Up)
+router.post("/pickup-by-code", TaskController.pickupByCode);
 // ✅ Mettre à jour le statut d’une tâche
+router.post("/delivery-success", TaskController.deliverySuccess);
 router.put("/:id/status", TaskController.updateStatus);
-
+router.put("/:id/fail", TaskController.failDelivery);
 router.put("/respond/:idTask", TaskController.respondToTask);
-
+router.put("/:id/cancel", TaskController.cancelTask);
 /*
 // (facultatif) ✅ Récupérer une tâche par ID
 router.get("/:id", TaskController.getById);

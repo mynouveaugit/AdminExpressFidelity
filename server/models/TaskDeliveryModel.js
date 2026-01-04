@@ -113,26 +113,26 @@ const TaskDelivery = {
     });
   },
   // ✅ Nouvelle méthode pour récupérer par ID Livreur (id_delivery)
+// // ✅ Version corrigée pour voir les tâches assignées ET les nouvelles tâches (libres)
 findByDeliveryId: (deliveryId) => {
   return new Promise((resolve, reject) => {
+    // On récupère TOUTES les tâches liées à cet ID, point final.
     const sql = `
       SELECT * FROM task_delivery 
-      WHERE id_delivery = ?
+      WHERE id_delivery = ? 
       ORDER BY created_at DESC
     `;
     
     db.query(sql, [deliveryId], (err, results) => {
       if (err) return reject(err);
-
+      
       const formattedResults = results.map(task => {
         if (task.products) {
           try {
             task.products = typeof task.products === 'string' 
               ? JSON.parse(task.products) 
               : task.products;
-          } catch (e) { 
-            task.products = []; 
-          }
+          } catch (e) { task.products = []; }
         }
         return task;
       });
@@ -170,6 +170,81 @@ findByPartnerId: (partnerId) => {
   });
 },
 // Dans TaskDeliveryModel.js
+// ... à l'intérieur de l'objet TaskDelivery dans TaskDeliveryModel.js
+deleteOthersByReference: (reference, idDeliveryWinner) => {
+    return new Promise((resolve, reject) => {
+      const sql = `
+        DELETE FROM task_delivery 
+        WHERE reference = ? 
+        AND id_delivery != ?
+      `;
+      db.query(sql, [reference, idDeliveryWinner], (err, result) => {
+        if (err) return reject(err);
+        resolve(result);
+      });
+    });
+  },
+// ✅ Vérifie que le nom est exactement celui-ci
+pickupTaskByReferenceCode: (idDelivery, code) => {
+    return new Promise((resolve, reject) => {
+      const sql = `
+        SELECT * FROM task_delivery 
+        WHERE id_delivery = ? 
+        AND reference LIKE ?
+        AND statut = 'accepted'
+      `;
+      
+      // ✅ CHANGEMENT ICI : On met le % à la fin pour chercher le DEBUT de la chaine
+      const searchTerm = `${code}%`; 
+
+      db.query(sql, [idDelivery, searchTerm], (err, results) => {
+        if (err) return reject(err);
+        resolve(results);
+      });
+    });
+},
+
+// Dans TaskDeliveryModel.js
+
+// ✅ Nouvelle méthode pour la livraison finale (Check code + Statut picked_up)
+deliverTaskByReferenceCode: (idDelivery, code) => {
+    return new Promise((resolve, reject) => {
+      const sql = `
+        SELECT * FROM task_delivery 
+        WHERE id_delivery = ? 
+        AND reference LIKE ?
+        AND statut = 'picked_up'
+      `;
+      
+      const searchTerm = `${code}%`; // Recherche par le début de la référence
+
+      db.query(sql, [idDelivery, searchTerm], (err, results) => {
+        if (err) return reject(err);
+        resolve(results);
+      });
+    });
+},
+// ...
+cancelTask: (taskId) => {
+  return new Promise((resolve, reject) => {
+    const sql = `UPDATE task_delivery SET statut = 'cancelled' WHERE id_task_delivery = ?`;
+    db.query(sql, [taskId], (err, result) => {
+      if (err) return reject(err);
+      resolve(result);
+    });
+  });
+},
+
+  // ✅ Mise à jour effective du statut
+  updateStatus: (id, statut) => {
+    return new Promise((resolve, reject) => {
+      const sql = "UPDATE task_delivery SET statut = ? WHERE id_task_delivery = ?";
+      db.query(sql, [statut, id], (err, result) => {
+        if (err) return reject(err);
+        resolve(result);
+      });
+    });
+  },
 
   updateTaskStatusSecure: async (idTask, idDelivery, newStatus) => {
     return new Promise((resolve, reject) => {
