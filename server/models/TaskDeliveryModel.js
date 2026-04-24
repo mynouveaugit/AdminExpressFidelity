@@ -361,7 +361,44 @@ checkExistingTaskByReference: (reference) => {
     });
   },
 
+// Dans models/TaskDeliveryModel.js
 
+  // ✅ NOUVELLE MÉTHODE : Mise à jour globale (Livreur, Statut, Finances)
+  update: (id, data) => {
+    return new Promise((resolve, reject) => {
+      const fields = [];
+      const values = [];
+
+      // On vérifie dynamiquement quels champs ont été envoyés
+      if (data.statut !== undefined) { 
+        fields.push('statut = ?'); 
+        values.push(data.statut); 
+      }
+      if (data.id_delivery !== undefined) { 
+        fields.push('id_delivery = ?'); 
+        values.push(data.id_delivery || null); // Si vide, on met NULL
+      }
+      if (data.tarif !== undefined) { 
+        fields.push('tarif = ?'); 
+        values.push(data.tarif); 
+      }
+      if (data.montant !== undefined) { 
+        fields.push('montant = ?'); 
+        values.push(data.montant); 
+      }
+
+      // S'il n'y a rien à mettre à jour, on s'arrête
+      if (fields.length === 0) return resolve(null);
+
+      const sql = `UPDATE task_delivery SET ${fields.join(', ')} WHERE id_task_delivery = ?`;
+      
+      // On ajoute l'ID à la fin du tableau des valeurs
+      db.query(sql, [...values, id], (err, result) => {
+        if (err) return reject(err);
+        resolve(result);
+      });
+    });
+  },
 
 };
 

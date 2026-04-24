@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { FaSearch } from "react-icons/fa";
+import { HiOutlineMagnifyingGlass, HiOutlinePlus, HiOutlineTruck } from "react-icons/hi2";
 import { Link } from "react-router-dom";
 import DataTable from "react-data-table-component";
 import axios from "axios";
@@ -9,6 +9,7 @@ const ListVehicule = () => {
   const [vehicules, setVehicules] = useState([]);
   const [filteredVehicules, setFilteredVehicules] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState("");
 
   const fetchVehicules = async () => {
     setLoading(true);
@@ -31,7 +32,6 @@ const ListVehicule = () => {
       }
     } catch (error) {
       console.error("Erreur chargement types véhicules :", error);
-      alert("Impossible de charger les types véhicules");
     } finally {
       setLoading(false);
     }
@@ -41,62 +41,123 @@ const ListVehicule = () => {
     fetchVehicules();
   }, []);
 
-  const filterVehicules = (e) => {
-    const searchValue = e.target.value.toLowerCase();
+  useEffect(() => {
+    const term = search.toLowerCase();
     const filtered = vehicules.filter(
       (v) =>
-        v.NomVehicule.toLowerCase().includes(searchValue) ||
-        v.capacity.toString().includes(searchValue) ||
-        v.description?.toLowerCase().includes(searchValue)
+        v.NomVehicule.toLowerCase().includes(term) ||
+        v.capacity.toString().includes(term) ||
+        v.description?.toLowerCase().includes(term)
     );
     setFilteredVehicules(filtered);
-  };
+  }, [search, vehicules]);
 
+  // On définit des minWidth importants pour forcer le dépassement et donc le scroll
   const columns = [
-    { name: "Num", selector: (row) => row.sno, width: "70px" },
-    { name: "Nom", selector: (row) => row.NomVehicule, sortable: true },
-    { name: "Capacité Min (kg)", selector: (row) => row.min_capacity, sortable: true },
-    { name: "Capacité Max (kg)", selector: (row) => row.capacity, sortable: true },
-    { name: "Volume Min (m³)", selector: (row) => row.min_volume, sortable: true },
-    { name: "Volume Max (m³)", selector: (row) => row.max_volume, sortable: true },
-    { name: "Description", selector: (row) => row.description },
-    { name: "Action", selector: (row) => row.action, center: true }
+    { name: "N°", selector: (row) => row.sno, width: "60px" },
+    { name: "Modèle / Type", selector: (row) => row.NomVehicule, sortable: true, minWidth: "200px" },
+    { name: "Charge (kg)", selector: (row) => `${row.min_capacity} - ${row.capacity}`, sortable: true, minWidth: "150px" },
+    { name: "Volume (m³)", selector: (row) => `${row.min_volume} - ${row.max_volume}`, sortable: true, minWidth: "150px" },
+    { name: "Description", selector: (row) => row.description, grow: 2, wrap: true, minWidth: "120px" },
+    { name: "Actions", selector: (row) => row.action, center: true, width: "260px" }
   ];
 
+  const customStyles = {
+   tableWrapper: {
+    style: {
+      backgroundColor: '#24224A',
+      overflowX: 'auto', // Active le scroll horizontal du wrapper
+    },
+  },
+    
+  table: {
+    style: {
+      backgroundColor: '#24224A',
+      minWidth: '1200px', // Force une largeur minimale globale pour libérer de l'espace à droite
+    },
+  },
+  cells: {
+    style: {
+      overflow: 'visible', // Empêche les cellules de couper leur contenu
+    },
+  },
+    headRow: { 
+      style: { 
+        backgroundColor: 'rgba(255, 255, 255, 0.05)', 
+        minHeight: '56px', 
+        borderBottomWidth: '1px',
+        borderBottomColor: 'rgba(255, 255, 255, 0.1)'
+      } 
+    },
+    headCells: { 
+      style: { 
+        color: '#FFB930', 
+        fontSize: '12px', 
+        textTransform: 'uppercase', 
+        letterSpacing: '0.05em'
+      } 
+    },
+    rows: { 
+      style: { 
+        backgroundColor: '#24224A',
+        fontSize: '14px', 
+        color: '#FFFFFF',
+        minHeight: '65px', 
+        borderBottomColor: 'rgba(255, 255, 255, 0.05)',
+        '&:hover': { backgroundColor: 'rgba(124, 184, 136, 0.1)' }
+      } 
+    },
+    pagination: {
+      style: {
+        backgroundColor: '#24224A',
+        color: '#FFFFFF',
+        borderTopColor: 'rgba(255, 255, 255, 0.1)'
+      }
+    }
+  };
+
   return (
-    <div className="p-6 font-outfit">
-      <div className="text-center">
-        <h3 className="text-2xl font-bold">Gestion des Types Véhicules</h3>
-      </div>
-
-      <div className="flex flex-col md:flex-row justify-between items-center m-5 space-y-4 md:space-y-0">
-        <div className="relative w-[60%] md:w-auto">
-          <FaSearch
-            size={18}
-            className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-800"
-          />
-          <input
-            type="text"
-            className="w-full bg-transparent border border-slate-500 rounded-md pl-10 pr-10 py-2"
-            placeholder="Rechercher un type véhicule"
-            onChange={filterVehicules}
-          />
+    <div className="p-8 bg-[#24224A] min-h-screen font-outfit text-white">
+      <div className="flex flex-col md:flex-row justify-between items-end mb-8 gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <HiOutlineTruck size={20} className="text-[#FFB930]" />
+            <span className="text-[10px] uppercase tracking-widest text-[#FFB930]">Flotte Système</span>
+          </div>
+          <h1 className="text-3xl font-black text-white">Gestion des Véhicules</h1>
         </div>
-
-        <Link
-          to="/admin-dashboard/add-vehicule"
-          className="shadow-md text-xl px-4 py-2 bg-[#ef4444] m-5 rounded text-white w-full md:w-auto text-center"
-        >
-          Nouveau Type Véhicule
+        <Link to="/admin-dashboard/add-vehicule" className="flex items-center gap-2 px-6 py-3 bg-[#7CB888] text-[#24224A] rounded-xl shadow-lg hover:opacity-90 transition-all text-sm">
+          <HiOutlinePlus size={18}/> Nouveau Type
         </Link>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={filteredVehicules}
-        progressPending={loading}
-        pagination
-      />
+      <div className="bg-white/5 p-4 rounded-2xl border border-white/10 mb-6 flex items-center">
+        <div className="relative w-full max-w-md">
+          <HiOutlineMagnifyingGlass className="absolute left-4 top-1/2 -translate-y-1/2 text-white/50" size={20} />
+          <input 
+            type="text" 
+            className="w-full bg-[#24224A] border border-white/10 rounded-xl py-3 pl-12 pr-4 text-sm text-white focus:border-[#7CB888] outline-none transition-all placeholder-white/40" 
+            placeholder="Rechercher par nom, capacité..." 
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="bg-[#24224A] rounded-[24px] shadow-2xl border border-white/10 overflow-hidden">
+        {/* Le conteneur parent gère le scroll horizontal si le contenu dépasse */}
+        <div className="overflow-x-auto w-full">
+            <DataTable 
+              columns={columns} 
+              data={filteredVehicules} 
+              progressPending={loading} 
+              pagination 
+              responsive
+              customStyles={customStyles}
+              noDataComponent={<div className="p-10 text-white/40 italic">Aucun type de véhicule configuré</div>}
+            />
+        </div>
+      </div>
     </div>
   );
 };

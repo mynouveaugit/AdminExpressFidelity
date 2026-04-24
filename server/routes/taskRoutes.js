@@ -25,6 +25,11 @@ router.put("/:id/status", TaskController.updateStatus);
 router.put("/:id/fail", TaskController.failDelivery);
 router.put("/respond/:idTask", TaskController.respondToTask);
 router.put("/:id/cancel", TaskController.cancelTask);
+// ✅ NOUVELLE ROUTE : Création d'une tâche par l'admin (avec verifyToken si dispo)
+router.post("/admin-task", TaskController.createAdminTask);
+router.delete("/:id", TaskController.deleteTask);
+router.put("/:id", TaskController.updateTask);
+
 /*
 // (facultatif) ✅ Récupérer une tâche par ID
 router.get("/:id", TaskController.getById);

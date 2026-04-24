@@ -9,10 +9,13 @@ import DeliveryPartner from "../models/partner/DeliveryPartnerModel.js";
 import DeliveryRate from "../models/deliveryRateModel.js";
 import axios from "axios";
 import Mission from "../models/Mission.js";
+// En haut du fichier taskController.js
+import { io } from '../index.js'; // Ajustez le chemin vers votre fichier principal
 // Importez la fonction utilitaire si nécessaire (non fournie, mais utilisée dans l'original)
 // import { getPartnerOptionsWithTarif, findBestPartner, createTaskDeliveryFromBestPartner } from "../utils/deliveryUtils.js";
 
 const TaskController = {
+
   createTask: async (req, res) => {
     try {
       // 1. Déstructuration des champs du body
@@ -42,7 +45,7 @@ const TaskController = {
       let pickupUser;
       let totalWeightKg = 0;
       let itemsToDeliver = [];
-      let currentReference = reference || uuidv4(); // La référence unique pour LA COMMANDE
+      let currentReference = reference; // La référence unique pour LA COMMANDE
       let currentPickupId = null;
 
       // VÉRIFICATION MINIMALE
@@ -255,22 +258,41 @@ const TaskController = {
           // On continue la boucle même si un échoue
         }
       }
+// ... (Après la boucle qui remplit createdTasksList)
 
-    if (createdTasksList.length === 0) {
-        return res.status(500).json({ success: false, message: "Échec de la création des tâches pour tous les livreurs." });
-      }
+if (createdTasksList.length === 0) {
+    return res.status(500).json({ success: false, message: "Échec de la création des tâches." });
+}
 
-      // 5. Réponse finale simplifiée (Modification demandée)
-      // On récupère les infos du premier élément car le tarif et la référence sont identiques pour tous.
-      const taskInfo = createdTasksList[0];
+// ✅ 1. ON NOTIFIE CHAQUE LIVREUR
+if (typeof io !== 'undefined') {
+    createdTasksList.forEach((task, index) => {
+        // IMPORTANT : Si 'task.id_delivery' est undefined, on utilise l'ID du partenaire de la boucle
+        const livreurId = task.id_delivery || validPartners[index].livreur.user_id;
 
-      res.status(201).json({
-        success: true,
-        message: "Tâches de livraison créées avec succès.",
-        reference: currentReference, // La référence unique de la commande
-        tarif: taskInfo.tarif,       // Le tarif (identique pour tous)
-        statut: taskInfo.statut      // Le statut initial (ex: 'pending')
-      });
+        if (livreurId) {
+            io.to(`user_${livreurId}`).emit('new_task', { 
+                message: "Nouvelle commande disponible !",
+                task: task 
+            });
+            console.log(`🔔 Notification envoyée au livreur ID: ${livreurId}`);
+        } else {
+            console.error("❌ Impossible de notifier : ID livreur introuvable");
+        }
+    });
+}
+
+// 2. Infos pour la réponse finale
+const taskInfo = createdTasksList[0];
+
+// ✅ 3. RÉPONSE FINALE AU VENDEUR
+return res.status(201).json({
+    success: true,
+    message: "Tâches de livraison créées avec succès.",
+    reference: currentReference, 
+    tarif: taskInfo.tarif,       
+    statut: taskInfo.statut      
+});
 
     } catch (error) {
       console.error("Erreur globale create task:", error);
@@ -366,147 +388,315 @@ respondToTask: async (req, res) => {
         return res.status(400).json({ success: false, message: "Action invalide." });
       }
 
-      const success = await TaskDelivery.updateTaskStatusSecure(idTask, idDelivery, newStatus);
 
-      if (success) {
-        res.status(200).json({
-          success: true,
-          message: `La tâche a été mise à jour avec le statut : ${newStatus}`
+const success = await TaskDelivery.updateTaskStatusSecure(idTask, idDelivery, newStatus);
+
+if (success) {
+    // 1. On récupère les infos de la tâche pour connaître le vendeur (id_pickup)
+    const taskDetails = await TaskDelivery.getById(idTask);
+
+    if (taskDetails) {
+        // 2. On notifie le vendeur spécifique
+        io.to(`user_${taskDetails.id_pickup}`).emit('task_status_changed', {
+            id_task: idTask,
+            new_status: newStatus,
+            reference: taskDetails.reference
         });
-      } else {
-        res.status(403).json({
-          success: false,
-          message: "Mise à jour impossible. Soit la tâche n'existe pas, soit vous n'êtes pas le livreur assigné."
-        });
-      }
+        console.log(`Notification envoyée au vendeur ${taskDetails.id_pickup} pour la tâche ${taskDetails.reference}`);
+    }
+
+    // 3. On répond enfin au livreur
+    return res.status(200).json({
+        success: true,
+        message: `La tâche a été mise à jour avec le statut : ${newStatus}`
+    });
+} else {
+    return res.status(403).json({
+        success: false,
+        message: "Mise à jour impossible. Soit la tâche n'existe pas, soit vous n'êtes pas le livreur assigné."
+    });
+}
+
+
     } catch (error) {
       console.error("Erreur respondToTask:", error);
       res.status(500).json({ success: false, message: "Erreur serveur.", error: error.message });
     }
   },
 
-// ✅ Route : /pickup-by-code
-  pickupByCode: async (req, res) => {
-    try {
-      console.log("log pickupByCode called with body:", req.body)
-      const { idDelivery, shortCode } = req.body;
+// Dans taskController.js
+pickupByCode: async (req, res) => {
+  try {
+    const { idDelivery, idTaskDelivery, shortCode } = req.body;
 
-      if (!idDelivery || !shortCode) {
-        return res.status(400).json({ success: false, message: "Données manquantes." });
-      }
-      console.log(`Livreur ${idDelivery} tente de valider le code : ${shortCode}`);
-
-      // 1. On cherche les tâches qui correspondent à ce bout de référence
-      const matches = await TaskDelivery.pickupTaskByReferenceCode(idDelivery, shortCode);
-
-      // --- CAS 1 : AUCUNE CORRESPONDANCE ---
-      if (!matches || matches.length === 0) {
-        return res.status(404).json({ 
-          success: false, 
-          message: "Aucune commande trouvée avec cette référence." 
-        });
-      }
-
-      // --- CAS 2 : TROP DE CORRESPONDANCES (DOUBLONS) ---
-      // Si on a trouvé plus d'une tâche avec ces 5 caractères, on demande plus de précision
-      if (matches.length > 1) {
-        return res.status(409).json({ 
-          success: false, 
-          action: "increase_precision", // Flag pour ton app Flutter
-          message: "Référence ambiguë. Veuillez entrer le 6ème caractère." 
-        });
-      }
-
-      // --- CAS 3 : UNE SEULE CORRESPONDANCE (BINGO) ---
-      const taskToValidate = matches[0];
-
-      // On met à jour le statut
-      await TaskDelivery.updateStatus(taskToValidate.id_task_delivery, "picked_up");
-      // 3. 🧹 NETTOYAGE : On supprime les tâches des autres livreurs pour cette référence
-    // On utilise la référence complète (taskToValidate.reference)
-    await TaskDelivery.deleteOthersByReference(taskToValidate.reference, idDelivery);
-
-    console.log(`Nettoyage effectué pour la référence : ${taskToValidate.reference}`);
-
-      return res.status(200).json({
-        success: true,
-        message: "Code validé ! Colis récupéré.",
-        task: taskToValidate
-      });
-
-    } catch (error) {
-      console.error("Erreur pickupByCode:", error);
-      return res.status(500).json({ success: false, message: "Erreur serveur." });
+    if (!idDelivery || !shortCode || !idTaskDelivery) {
+      return res.status(400).json({ success: false, message: "Données manquantes." });
     }
-  },
+
+    // 1. On récupère la tâche PRÉCISE via l'ID (méthode déjà existante dans ton modèle)
+    const task = await TaskDelivery.getById(idTaskDelivery);
+
+    if (!task) {
+      return res.status(404).json({ success: false, message: "Commande introuvable." });
+    }
+
+    // 2. VÉRIFICATION DE SÉCURITÉ :
+    // On vérifie si le code tapé correspond au début de la référence de CETTE tâche
+    if (!task.reference.toLowerCase().startsWith(shortCode.toLowerCase())) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Le code ne correspond pas à cette commande. Vérifiez le colis !" 
+      });
+    }
+
+    // 3. Si le code est bon, on met à jour le statut
+    await TaskDelivery.updateStatus(idTaskDelivery, "picked_up");
+    
+    // 4. Nettoyage des doublons (autres livreurs sur cette même référence)
+    await TaskDelivery.deleteOthersByReference(task.reference, idDelivery);
+
+    // 5. Notification Socket au vendeur
+    if (typeof io !== 'undefined') {
+      io.to(`user_${task.id_pickup}`).emit('task_status_changed', {
+        id_task: idTaskDelivery,
+        new_status: 'picked_up',
+        reference: task.reference
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Code validé ! Colis récupéré.",
+      task: task
+    });
+
+  } catch (error) {
+    console.error("Erreur pickupByCode:", error);
+    return res.status(500).json({ success: false, message: "Erreur serveur." });
+  }
+},
+  // Dans taskController.js
+// ✅ Route : /delivery-success
+deliverySuccess: async (req, res) => {
+  try {
+    const { idDelivery, idTaskDelivery, shortCode } = req.body;
+
+    // 1. Validation des données entrantes
+    if (!idDelivery || !idTaskDelivery || !shortCode) {
+      return res.status(400).json({ success: false, message: "Données manquantes." });
+    }
+
+    // 2. Récupération de la tâche précise (évite l'incohérence)
+    const task = await TaskDelivery.getById(idTaskDelivery);
+
+    if (!task) {
+      return res.status(404).json({ success: false, message: "Commande introuvable." });
+    }
+
+    // 3. Vérification de sécurité : Le livreur est-il bien celui assigné ?
+    if (task.id_delivery !== idDelivery) {
+      return res.status(403).json({ success: false, message: "Vous n'êtes pas autorisé à valider cette livraison." });
+    }
+
+    // 4. Comparaison du code avec le début de la référence
+    if (!task.reference.toLowerCase().startsWith(shortCode.toLowerCase())) {
+      return res.status(400).json({ 
+        success: false, 
+        message: "Le code de livraison est incorrect pour ce colis." 
+      });
+    }
+
+    // 5. Mise à jour du statut en 'delivered'
+    await TaskDelivery.updateStatus(idTaskDelivery, "delivered");
+
+    // 6. Notification Socket au vendeur
+    if (typeof io !== 'undefined') {
+      io.to(`user_${task.id_pickup}`).emit('task_status_changed', {
+        id_task: idTaskDelivery,
+        new_status: 'delivered',
+        reference: task.reference
+      });
+    }
+
+    console.log(`Livraison réussie pour la tâche : ${task.reference}`);
+
+    return res.status(200).json({
+      success: true,
+      message: "Livraison validée avec succès !",
+      task: task
+    });
+
+  } catch (error) {
+    console.error("Erreur deliverySuccess:", error);
+    return res.status(500).json({ success: false, message: "Erreur serveur lors de la validation finale." });
+  }
+},
+
 
   // Dans taskController.js
 
-  // ✅ Route : /delivery-success
-  deliverySuccess: async (req, res) => {
-    try {
-      const { idDelivery, shortCode } = req.body;
+ failDelivery: async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    // 1. On met à jour le statut
+    await TaskDelivery.updateStatus(id, "failed");
 
-      if (!idDelivery || !shortCode) {
-        return res.status(400).json({ success: false, message: "Données manquantes." });
-      }
+    // 2. On récupère les infos pour le Socket (Vendeur + Référence)
+    const taskDetails = await TaskDelivery.getById(id);
 
-      // 1. On cherche les tâches "récupérées" qui correspondent au code
-      const matches = await TaskDelivery.deliverTaskByReferenceCode(idDelivery, shortCode);
-
-      if (!matches || matches.length === 0) {
-        return res.status(404).json({ 
-          success: false, 
-          message: "Aucune commande en cours de livraison trouvée avec ce code." 
-        });
-      }
-
-      if (matches.length > 1) {
-        return res.status(409).json({ 
-          success: false, 
-          action: "increase_precision",
-          message: "Plusieurs colis correspondent. Tapez un caractère de plus." 
-        });
-      }
-
-      const taskToDeliver = matches[0];
-
-      // 2. Mise à jour en statut 'delivered'
-      await TaskDelivery.updateStatus(taskToDeliver.id_task_delivery, "delivered");
-
-      return res.status(200).json({
-        success: true,
-        message: "Livraison validée avec succès !",
-        task: taskToDeliver
+    // ✅ 3. NOTIFIER LE VENDEUR DE L'ÉCHEC
+    if (taskDetails && typeof io !== 'undefined') {
+      io.to(`user_${taskDetails.id_pickup}`).emit('task_status_changed', {
+        id_task: id,
+        new_status: 'failed',
+        reference: taskDetails.reference
       });
+    }
+
+    return res.status(200).json({ 
+      success: true, 
+      message: "La livraison a été marquée comme échouée." 
+    });
+  } catch (error) {
+    console.error("Erreur failDelivery:", error);
+    res.status(500).json({ success: false, message: "Erreur serveur." });
+  }
+},
+
+
+// ✅ NOUVELLE MÉTHODE : Création de livraison par l'Admin
+  createAdminTask: async (req, res) => {
+    try {
+      const {
+        seller_id, seller_name, seller_phone, seller_address,
+        customer_phone, customer_city, customer_quartier, indication,
+        product_type, montant_colis, payment_mode, delivery_fee, delivery_user_id
+      } = req.body;
+
+      // 1. L'Admin est le partenaire implicite
+      // Si vous avez le middleware verifyToken, req.user.id contient l'ID de l'admin. Sinon null.
+      const idPartner = req.user?.id || null; 
+      const nomPartner = "Fidelity Express (Admin)"; // Nom fixe
+      
+      const taskId = uuidv4();
+      const reference = uuidv4().substring(0, 8).toUpperCase(); // Réf générée automatiquement
+
+      // 2. Formatage des produits
+      const products = [{
+        product_name: product_type || "Colis Standard",
+        product_price: parseFloat(montant_colis) || 0,
+        quantite: 1
+      }];
+
+      // 3. Création en Base de données
+      const result = await TaskDelivery.create(
+        taskId,
+        seller_id,
+        delivery_user_id || null, // Livreur assigné ou en attente
+        "Client",                 // Nom client par défaut
+        "",                       // Prénom client
+        customer_phone,
+        `${customer_quartier}, ${customer_city}`,
+        seller_address,
+        seller_phone,
+        `${customer_quartier}, ${customer_city}${indication ? ' - ' + indication : ''}`,
+        1,                        // Poids
+        "standard",               // Type
+        parseFloat(montant_colis) || 0, // Valeur du colis
+        payment_mode === 'Pré-payé' ? 'mobilemoney' : 'cash',
+        "home",
+        nomPartner,               // ✅ Assigné à l'admin
+        idPartner,                // ✅ ID de l'admin
+        parseFloat(delivery_fee) || 0, // ✅ Frais de livraison dictés par l'admin
+        null,                     // ✅ Pas de délai
+        uuidv4(),                 // Clé tâche partner auto
+        "application",
+        products,
+        reference,                // ✅ Réf auto
+        null,
+        new Date()
+      );
+
+      // 4. Notification en temps réel au livreur (s'il y en a un d'assigné)
+      if (delivery_user_id && req.io) {
+        req.io.to(`user_${delivery_user_id}`).emit('new_task', { 
+          message: 'Nouvelle livraison assignée par l\'Admin !' 
+        });
+      }
+
+      res.status(201).json({ success: true, message: "Livraison créée avec succès !", task: result });
 
     } catch (error) {
-      console.error("Erreur deliverySuccess:", error);
-      return res.status(500).json({ success: false, message: "Erreur serveur." });
+      console.error("Erreur createAdminTask:", error);
+      res.status(500).json({ success: false, error: "Erreur lors de la création de la livraison" });
     }
   },
 
 
-  // Dans taskController.js
 
-  failDelivery: async (req, res) => {
+deleteTask: async (req, res) => {
     try {
       const { id } = req.params;
       
-      // On met à jour le statut en 'failed'
-      // Optionnel : Vous pourriez recevoir un motif d'échec dans le req.body
-      await TaskDelivery.updateStatus(id, "failed");
+      // On s'assure que la tâche existe avant de supprimer
+      const existingTask = await TaskDelivery.getById(id);
+      if (!existingTask) {
+        return res.status(404).json({ success: false, error: "Livraison introuvable." });
+      }
 
-      res.status(200).json({ 
-        success: true, 
-        message: "La livraison a été marquée comme échouée." 
-      });
+      await TaskDelivery.delete(id);
+      
+      res.json({ success: true, message: "Livraison supprimée avec succès." });
     } catch (error) {
-      console.error("Erreur failDelivery:", error);
-      res.status(500).json({ success: false, message: "Erreur serveur lors du marquage d'échec." });
+      console.error("Erreur deleteTask:", error);
+      res.status(500).json({ success: false, error: "Erreur lors de la suppression de la livraison." });
     }
   },
+// ✅ MISE À JOUR SÉCURISÉE : Uniquement pour 'pending' et 'accepted'
+  updateTask: async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { statut, id_delivery, tarif, montant } = req.body;
 
+      // 1. Récupérer la tâche actuelle
+      const existingTask = await TaskDelivery.getById(id);
+      if (!existingTask) {
+        return res.status(404).json({ success: false, error: "Livraison introuvable." });
+      }
+
+      // 🚨 2. VERROUILLAGE STRICT : On autorise UNIQUEMENT si c'est pending ou accepted
+      const allowedStatuses = ['pending', 'accepted'];
+      
+      if (!allowedStatuses.includes(existingTask.statut)) {
+        return res.status(403).json({ 
+          success: false, 
+          error: `Modification impossible : La livraison ne peut être modifiée que si elle est 'En attente' ou 'Acceptée' (Statut actuel : ${existingTask.statut}).` 
+        });
+      }
+
+      // 3. Exécuter la mise à jour si le verrou est levé
+      await TaskDelivery.update(id, { 
+        statut, 
+        id_delivery, 
+        tarif: parseFloat(tarif) || 0, 
+        montant: parseFloat(montant) || 0 
+      });
+
+      // 4. Notification Socket (si nouveau livreur assigné)
+      if (id_delivery && id_delivery !== existingTask.id_delivery && req.io) {
+        req.io.to(`user_${id_delivery}`).emit('new_task', { 
+          message: 'Une livraison vous a été réassignée.' 
+        });
+      }
+
+      res.json({ success: true, message: "Livraison mise à jour avec succès ✅" });
+
+    } catch (error) {
+      console.error("Erreur updateTask:", error);
+      res.status(500).json({ success: false, error: "Erreur serveur lors de la mise à jour." });
+    }
+  }
 };
 
 
@@ -627,6 +817,7 @@ const calculateTarif = async (destination, products, typeDelivery, partner, pick
 
 const getPartnerOptionsWithTarif = async (pickupUser, client, products, totalWeightKg, typeDelivery, date) => {
   try {
+    console.log('test  ')
     // ✅ 1. Récupération de tous les partenaires
     const partners = await DeliveryPartner.getAllExpanded();
     console.log("🔍 Partenaires trouvés :",partners);
@@ -1212,24 +1403,31 @@ TaskController.updateStatus = async (req, res) => {
 };
 
 
-
-
 TaskController.cancelTask = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const task = await TaskDelivery.getById(id);
+    // 1. On récupère la tâche pour avoir l'ID du vendeur (id_partner)
+    const task = await TaskDelivery.getById(id); 
     if (!task) return res.status(404).json({ message: "Tâche non trouvée" });
 
-    // Empêcher l'annulation si déjà livré
-    if (task.statut === 'delivered') {
-      return res.status(400).json({ message: "Impossible d'annuler une commande déjà livrée" });
+    // 2. Mise à jour en base de données
+    await TaskDelivery.cancelTask(id);
+
+    // 3. 🔥 ENVOI DU SIGNAL AU VENDEUR (LA PIÈCE MANQUANTE)
+    // On cible la room "user_ID-DU-VENDEUR"
+    if (req.io) {
+      const roomName = `user_${task.id_partner}`;
+      req.io.to(roomName).emit('task_status_changed', {
+        reference: task.reference,
+        new_status: 'cancelled'
+      });
+      console.log(`📢 Signal envoyé à la room ${roomName} pour la tâche ${task.reference}`);
     }
 
-    await TaskDelivery.cancelTask(id);
-    res.status(200).json({ success: true, message: "Livraison annulée avec succès" });
+    res.status(200).json({ success: true });
   } catch (error) {
-    res.status(500).json({ message: "Erreur lors de l'annulation" });
+    res.status(500).json({ message: "Erreur" });
   }
 };
 

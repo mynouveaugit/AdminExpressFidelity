@@ -2,13 +2,12 @@ import db from '../../db/db.js';
 
 const Delivery = {
 
-
 async create(data) {
     return new Promise((resolve, reject) => {
       const sql = `
         INSERT INTO livreurs 
-        (user_id, cni, caution, niveau_fiabilite, partner_id, nomVehicule, latitude, longitude) 
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        (user_id, cni, caution, niveau_fiabilite, partner_id, statut, nom_entreprise, id_vehicule, id_zone_base, id_zone_couverte, latitude, longitude) 
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       db.query(sql, [
         data.user_id,
@@ -16,16 +15,19 @@ async create(data) {
         data.caution,
         data.niveau_fiabilite,
         data.partner_id,
-        data.nomVehicule,
-        data.latitude || null, // Ajout latitude
-        data.longitude || null // Ajout longitude
+        data.statut,
+        data.nom_entreprise, // ✅ Vérifie que cette ligne existe bien ici !
+        data.id_vehicule,
+        data.id_zone_base,
+        data.id_zone_couverte,
+        data.latitude,
+        data.longitude
       ], (err, result) => {
         if (err) reject(err);
         else resolve(result);
       });
     });
   },
-
 
 
   findByUserId: (user_id, callback) => {
@@ -35,35 +37,37 @@ async create(data) {
 
 
 // models/users/deliveryModel.js
-updateByUserId: async (data) => {
-  return new Promise((resolve, reject) => {
-    if (!data || !data.user_id) {
-      return reject(new Error("ID utilisateur manquant pour la mise à jour"));
-    }
+updateByUserId: async (user_id, data) => {
+    return new Promise((resolve, reject) => {
+      const allowedFields = [
+        'cni', 'caution', 'niveau_fiabilite', 'statut', 
+        'nom_entreprise', 'id_vehicule', 'id_zone_base', 
+        'id_zone_couverte', 'latitude', 'longitude'
+      ];
 
-    const { user_id, ...updates } = data;
-    const fields = [];
-    const values = [];
+      const fields = [];
+      const values = [];
 
-    // Liste des colonnes autorisées pour éviter les injections/erreurs
-    const allowedFields = ['cni', 'caution', 'niveau_fiabilite', 'nomVehicule', 'latitude', 'longitude'];
+      Object.keys(data).forEach((key) => {
+        if (allowedFields.includes(key)) {
+          fields.push(`${key} = ?`);
+          // Logique métier : si on passe en freelance, on vide le nom de l'entreprise
+          if (key === 'statut' && data[key] === 'Freelance') {
+             fields.push(`nom_entreprise = NULL`);
+          }
+          values.push(data[key]);
+        }
+      });
 
-    Object.keys(updates).forEach((key) => {
-      if (allowedFields.includes(key) && updates[key] !== undefined) {
-        fields.push(`${key} = ?`);
-        values.push(updates[key]);
-      }
+      if (fields.length === 0) return resolve(null);
+
+      const sql = `UPDATE livreurs SET ${fields.join(", ")} WHERE user_id = ?`;
+      db.query(sql, [...values, user_id], (err, result) => {
+        if (err) return reject(err);
+        resolve(result);
+      });
     });
-
-    if (fields.length === 0) return resolve(null);
-
-    const sql = `UPDATE livreurs SET ${fields.join(", ")} WHERE user_id = ?`;
-    db.query(sql, [...values, user_id], (err, result) => {
-      if (err) return reject(err);
-      resolve(result);
-    });
-  });
-},
+  },
 
 
 

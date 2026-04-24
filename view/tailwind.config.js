@@ -5,6 +5,7 @@ export default {
   theme: {
     extend: {
       fontFamily: {
+        
         "outfit": ['Outfit', 'sans-serif'],
         "ubuntu": ['Ubuntu', 'sans-serif'],
       },

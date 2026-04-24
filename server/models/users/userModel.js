@@ -16,10 +16,10 @@ const User = {
     
    return new Promise((resolve, reject) => {
      
-      const sql = `
+   const sql = `
         INSERT INTO users 
-        (id, name, firstname, email, phone_number, address, country, city, password, image, role)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (id, name, firstname, email, phone_number, address, country, city, quartier, password, image, role)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
       db.query(sql, [
         data.id,
@@ -30,9 +30,10 @@ const User = {
         data.address,
         data.country,
         data.city,
-        hashedPassword, // ✅ mot de passe bien hashé
+        data.quartier, // ✅ Nouveau champ quartier
+        hashedPassword,
         data.image,
-        data.role // ✅ utilise bien "role" et non "type"
+        data.role
       ], (err, result) => {
         if (err) return reject(err);
         resolve(result);
@@ -154,24 +155,51 @@ deleteById: (id) => { // Suppression de l'argument callback ici
 },
 
 // models/users/userModel.js
+// models/users/userModel.js
+// models/users/userModel.js
+
+// models/users/userModel.js
+// models/users/userModel.js
+// models/users/userModel.js
 updateById: async (id, data) => {
   return new Promise((resolve, reject) => {
     const fields = [];
     const values = [];
 
-    // On ne met à jour que les champs valides
+    // 🛡️ LISTE BLANCHE : On définit les colonnes qui existent vraiment en base
+    const allowedColumns = [
+      'name', 'firstname', 'email', 'phone_number', 
+      'address', 'country', 'city', 'quartier', 'image', 'role'
+    ];
+
     Object.keys(data).forEach((key) => {
-      if (data[key] !== undefined && data[key] !== null && data[key] !== "") {
-        fields.push(`${key} = ?`);
-        values.push(data[key]);
+      if (allowedColumns.includes(key) && data[key] !== undefined && data[key] !== null) {
+        fields.push(`${key} = ?`); 
+        
+        // 🚨 LA CORRECTION EST ICI 🚨
+        // Si la donnée arrive sous forme de tableau (ex: ['badalabougou', 'badalabougou'])
+        // On récupère uniquement le premier élément pour éviter que mysql2 ne casse la requête.
+        let finalValue = data[key];
+        if (Array.isArray(finalValue)) {
+            finalValue = finalValue[0];
+        }
+        
+        values.push(finalValue); // On stocke la valeur propre
       }
     });
 
+    // Si aucun champ n'est envoyé, on s'arrête proprement
     if (fields.length === 0) return resolve(null);
 
+    // Construction de la requête finale
     const sql = `UPDATE users SET ${fields.join(", ")} WHERE id = ?`;
+    
+    // On ajoute l'ID à la fin du tableau des valeurs (pour le dernier ?)
     db.query(sql, [...values, id], (err, result) => {
-      if (err) return reject(err);
+      if (err) {
+        console.error("❌ Erreur d'exécution SQL :", err);
+        return reject(err);
+      }
       resolve(result);
     });
   });
@@ -208,6 +236,28 @@ updateById: async (id, data) => {
 
       // ✅ Tous sont valides
       callback(null, { valid: true, invalidUsers: [] });
+    });
+  },
+
+  // Dans models/users/userModel.js
+
+  // ✅ Basculer le statut (Activer / Désactiver)
+  toggleStatus: (id, callback) => {
+    // On récupère le statut actuel
+    const getSql = `SELECT status FROM users WHERE id = ? LIMIT 1`;
+    db.query(getSql, [id], (err, results) => {
+      if (err) return callback(err, null);
+      if (results.length === 0) return callback({ message: "Utilisateur non trouvé" }, null);
+
+      const currentStatus = results[0].status || 'active';
+      const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
+
+      // On met à jour avec le nouveau statut
+      const updateSql = `UPDATE users SET status = ? WHERE id = ?`;
+      db.query(updateSql, [newStatus, id], (updateErr, updateResult) => {
+        if (updateErr) return callback(updateErr, null);
+        callback(null, { status: newStatus });
+      });
     });
   },
 };

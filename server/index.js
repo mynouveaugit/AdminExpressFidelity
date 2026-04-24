@@ -14,7 +14,7 @@ import { Server } from 'socket.io';
 import http from 'http';
 import { startWatcher } from './services/DeliveryWatcher.js';
 import notificationRoutes from './routes/notificationRoutes.js';
-
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 
 
@@ -27,9 +27,32 @@ export const io = new Server(server, {
   cors: { origin: "*" }
 });
 
+
+
+// index.js
+// ... après export const io = new Server(server, { cors: { origin: "*" } });
+// index.js
+io.on('connection', (socket) => {
+  console.log('⚡ Un utilisateur s\'est connecté :', socket.id);
+
+  // On rejoint EXACTEMENT la string envoyée par le client
+  socket.on('join', (roomName) => {
+    socket.join(roomName); 
+    console.log(`👥 Le socket ${socket.id} a rejoint : ${roomName}`);
+  });
+
+  socket.on('disconnect', () => {
+    console.log('🔥 Déconnexion');
+  });
+});
 // ✅ Middleware
 app.use(express.json());
 app.use(cors());
+// AJOUTE CECI ICI :
+app.use((req, res, next) => {
+  req.io = io; // On attache l'instance socket à l'objet request
+  next();
+});
 
 // ✅ Headers CORS personnalisés
 app.use((req, res, next) => {
@@ -47,6 +70,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/partners', partnerRoutes);
 app.use('/api/zones', zoneRoutes);
 app.use('/api/tasks', taskRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 //app.use('/api/notifications', notificationRoutes);
 
 // ✅ Démarrer Socket.io Watcher

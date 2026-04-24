@@ -1,15 +1,8 @@
-# Node modules
+node_modules/
 server/node_modules/
 view/node_modules/
-
-# Env
-server/.env
 .env
-
-# Logs
-*.log
-npm-debug.log*
-
-# Builds
+server/env (copy)
+.DS_Store
 dist/
-build/
+

@@ -1,9 +1,16 @@
 import express from "express";
-import PartnerController, { addDeliveries, deleteDelivery } from "../controllers/partnerController.js";
+import PartnerController, { addDeliveries, deleteDelivery, updatePartner } from "../controllers/partnerController.js";
 
 import TypeVehiculeController from "../controllers/TypeVehiculeController.js";
 import multer from "multer";
-
+// Import des fonctions du contrôleur
+import { 
+  addPartnerVehicule, 
+  removePartnerVehicule, 
+  addPartnerZone, 
+  removePartnerZone 
+} from "../controllers/ResourceController.js";
+import { updateDeliveryProfile } from "../controllers/userControllers.js";
 const router = express.Router();
 
 // ⚙️ Configuration de multer pour stocker temporairement les fichiers
@@ -77,7 +84,14 @@ router.put("/rates/:id", PartnerController.updateRate);
 // ✅ Supprimer un tarif
 router.delete("/rates/:id", PartnerController.deleteRate);
 
+// routes/partnerRoutes.js
+router.put('/:id', updatePartner);
+router.delete('/manual/vehicules/:partnerId/:vehiculeId', removePartnerVehicule);
+router.post('/zones', addPartnerZone);
+router.delete('/:partnerId/zones/:zoneId', removePartnerZone);
 
+// routes/userRoutes.js
+router.put('/delivery/:id', updateDeliveryProfile);
 
 
 export default router;

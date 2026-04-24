@@ -1,177 +1,187 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import axios from "axios";
-import { FaArrowLeft } from "react-icons/fa";
-import { useNavigate } from "react-router-dom";
+// IMPORTATION CRUCIALE : Vérifiez bien que HiOutlineBanknotes est présent ici
+import { 
+  HiOutlineArrowLeft, 
+  HiOutlineCurrencyDollar, 
+  HiOutlineMapPin, 
+  HiOutlineScale, 
+  HiOutlineBanknotes,
+  HiOutlineClock
+} from "react-icons/hi2";
+import { useNavigate, useParams } from "react-router-dom";
 
-const UpdateVehiculePartner = () => {
+const UpdateRate = () => {
   const navigate = useNavigate();
+  const { id } = useParams(); // ID du tarif
   const [loading, setLoading] = useState(false);
+  const [rate, setRate] = useState(null);
 
-  // Champs communs
-  const [nomPartner, setNomPartner] = useState("");
-  const [typePartner, setTypePartner] = useState("");
+  // 📌 1. Récupération intégrale de votre logique originale (16 champs)
+  useEffect(() => {
+    const fetchRate = async () => {
+      try {
+        const res = await axios.get(`http://localhost:3000/api/partners/rates/${id}`);
+        // Mapping strict de vos variables backend
+        setRate({
+          zone_depart: res.data.zone_depart || "",
+          zone_arrive: res.data.zone_arrivee || "", 
+          country_depart: res.data.country_depart || "",
+          city_depart: res.data.city_depart || "",
+          quartier_depart: res.data.quartier_depart || "",
+          country_arrive: res.data.country_arrive || "",
+          city_arrive: res.data.city_arrive || "",
+          quartier_arrivee: res.data.quartier_arrivee || "",
+          minPoids: res.data.min_poids || "",
+          maxPoids: res.data.max_poids || "",
+          minVolume: res.data.min_volume || "",
+          maxVolume: res.data.max_volume || "",
+          min_valeur: res.data.min_valeur || "",
+          max_valeur: res.data.max_valeur || "",
+          tarif: res.data.tarif || "",
+          delai_Estime: res.data.delai_estime || "",
+          devise: res.data.devise || "XAF",
+          partner_id: res.data.partner_id || "",
+        });
+      } catch (err) {
+        console.error("Erreur chargement tarif :", err);
+        alert("Erreur de chargement du tarif.");
+      }
+    };
+    fetchRate();
+  }, [id]);
 
+  const handleChange = (e) => {
+    setRate({ ...rate, [e.target.name]: e.target.value });
+  };
 
-  const [createRequestTask, setCreateRequestTask] = useState("");
-  const [fetchRequestTask, setFetchRequestTask] = useState("");
-  const [getOrderRequest, setGetOrderRequest] = useState("");
-  const [tarifRequest, setTarifRequest] = useState("");
-  const [webhookUrl, setWebhookUrl] = useState("");
-  const [requeteWebhook, setRequeteWebhook] = useState("");
-  const [token, setToken] = useState("");
-
-  const [nomStructure, setNomStructure] = useState("");
-  const [adresseStructure, setAdresseStructure] = useState("");
-  const [contactStructure, setContactStructure] = useState("");
-  const [numeroImmatricule, setNumeroImmatricule] = useState("");
-
-  const [cniFile, setCniFile] = useState(null);
-  const [caution, setCaution] = useState("");
-  const [niveauFiabilite, setNiveauFiabilite] = useState("");
-
+  // 📌 2. Soumission API (Logique Intégrale)
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    if (!nomPartner || !typePartner) {
-      return alert("⚠️ Veuillez remplir le nom du partenaire et sélectionner un type");
-    }
-
     setLoading(true);
-
     try {
-      const formData = new FormData();
-      formData.append("nom_partner", nomPartner);
-      formData.append("type_partner", typePartner);
-
-      if (typePartner === "application") {
-        formData.append("create_request_task", createRequestTask);
-        formData.append("fetch_request_task", fetchRequestTask);
-        formData.append("get_order_request", getOrderRequest);
-        formData.append("tarif_request", tarifRequest);
-        formData.append("webhook_url", webhookUrl);
-        formData.append("requete_webhook", requeteWebhook);
-        formData.append("token", token);
-      }
-
-      if (typePartner === "manual") {
-        formData.append("nom_structure", nomStructure);
-        formData.append("adresse_structure", adresseStructure);
-        formData.append("contact_structure", contactStructure);
-        formData.append("numero_immatricule", numeroImmatricule);
-      }
-
-      if (typePartner === "freelancer") {
-        if (cniFile) formData.append("cni", cniFile);
-        formData.append("caution", caution);
-        formData.append("adresse_structure", adresseStructure);
-        formData.append("contact_structure", contactStructure);
-      }
-
-      const res = await axios.post("http://localhost:3000/api/partners", formData, {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem("token")}`,
-          "Content-Type": "multipart/form-data",
-        },
-      });
-
-      if (res.data.partner) {
-        alert("✅ Partenaire créé avec succès");
-        navigate("/admin-dashboard/partner");
-      } else {
-        alert(res.data.message || "Erreur lors de la création");
-      }
+      await axios.put(`http://localhost:3000/api/partners/rates/${id}`, rate);
+      alert("✅ Tarif mis à jour avec succès !");
+      navigate(-1);
     } catch (err) {
-      console.error("Erreur création partenaire:", err);
-      alert(err.response?.data?.message || "Erreur serveur");
+      alert(err.response?.data?.message || "Erreur lors de la mise à jour.");
     } finally {
       setLoading(false);
     }
   };
 
+  if (!rate) return <div className="p-20 text-center animate-pulse text-[#7c3aed] font-bold font-outfit">Chargement du tarif...</div>;
+
   return (
-    <div className="bg-sky-100 w-full min-h-screen pt-2 pb-20 p-6 rounded-md font-outfit">
+    <div className="bg-[#f8fafc] min-h-screen p-8 font-outfit">
+      {/* Bouton Retour */}
       <button
-        onClick={() => window.history.back()}
-        className="m-5 flex text-xl items-center text-[#ef4444] hover:text-[#450a0a] mb-4"
+        onClick={() => navigate(-1)}
+        className="flex items-center gap-2 text-gray-500 font-bold mb-8 hover:text-[#7c3aed] transition-all"
       >
-        <FaArrowLeft size={20} className="mr-2" />
-        Retour
+        <HiOutlineArrowLeft size={20} /> Retour
       </button>
 
-      <form
-        className="max-w-4xl shadow-2xl mx-auto bg-white p-8 rounded-xl w-[90%] font-outfit mb-2"
-        onSubmit={handleSubmit}
-        encType="multipart/form-data"
-      >
-        <h2 className="text-2xl font-bold mb-6">Ajouter un Partenaire</h2>
-
-        {/* Champs communs */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-          <div>
-            <label className="block mb-2 font-semibold">Nom du partenaire</label>
-            <input type="text" value={nomPartner} onChange={(e) => setNomPartner(e.target.value)} className="p-2 border rounded-md w-full" required />
+      <div className="max-w-4xl mx-auto">
+        <form
+          className="bg-white rounded-[2.5rem] shadow-sm border border-gray-100 p-10 space-y-8"
+          onSubmit={handleSubmit}
+        >
+          <div className="flex flex-col items-center text-center">
+            <div className="w-16 h-16 bg-purple-50 text-[#7c3aed] rounded-2xl flex items-center justify-center mb-4">
+              <HiOutlineCurrencyDollar size={32}/>
+            </div>
+            <h2 className="text-3xl font-extrabold text-[#1e293b]">Modifier le Tarif</h2>
+            <p className="text-gray-400 mt-2 font-medium">Mise à jour des paramètres logistiques et financiers</p>
           </div>
-     
-          <div>
-            <label className="block mb-2 font-semibold">Type de partenaire</label>
-            <select value={typePartner} onChange={(e) => setTypePartner(e.target.value)} className="p-2 border rounded-md w-full" required>
-              <option value="">-- Choisir un type --</option>
-              <option value="application">Application</option>
-              <option value="manual">Structure manuelle</option>
-              <option value="freelancer">Freelancer</option>
-            </select>
-          </div>
-        </div>
 
-        {/* Application */}
-        {typePartner === "application" && (
-          <div className="bg-gray-50 p-4 rounded-lg mb-6">
-            <h3 className="font-semibold mb-3">Détails Application</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <input placeholder="Create Request Task URL" value={createRequestTask} onChange={(e) => setCreateRequestTask(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Fetch Request Task URL" value={fetchRequestTask} onChange={(e) => setFetchRequestTask(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Get Order Request URL" value={getOrderRequest} onChange={(e) => setGetOrderRequest(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Tarif Request URL" value={tarifRequest} onChange={(e) => setTarifRequest(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Webhook URL" value={webhookUrl} onChange={(e) => setWebhookUrl(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Requête Webhook" value={requeteWebhook} onChange={(e) => setRequeteWebhook(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Token" value={token} onChange={(e) => setToken(e.target.value)} className="p-2 border rounded-md"/>
+          {/* 1. SECTIONS ZONES (DÉPART & ARRIVÉE) */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 p-6 bg-gray-50 rounded-[2rem] border border-gray-100">
+            <div className="space-y-4">
+              <h4 className="text-[#7c3aed] font-bold text-xs uppercase tracking-widest flex items-center gap-2">
+                <HiOutlineMapPin/> Origine (Départ)
+              </h4>
+              <input name="zone_depart" placeholder="Zone" value={rate.zone_depart} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm focus:ring-2 focus:ring-[#7c3aed]/20 outline-none" />
+              <input name="country_depart" placeholder="Pays" value={rate.country_depart} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
+              <input name="city_depart" placeholder="Ville" value={rate.city_depart} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
+              <input name="quartier_depart" placeholder="Quartier" value={rate.quartier_depart} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
+            </div>
+
+            <div className="space-y-4">
+              <h4 className="text-emerald-500 font-bold text-xs uppercase tracking-widest flex items-center gap-2">
+                <HiOutlineMapPin/> Destination (Arrivée)
+              </h4>
+              <input name="zone_arrive" placeholder="Zone" value={rate.zone_arrive} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm focus:ring-2 focus:ring-[#7c3aed]/20 outline-none" />
+              <input name="country_arrive" placeholder="Pays" value={rate.country_arrive} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
+              <input name="city_arrive" placeholder="Ville" value={rate.city_arrive} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
+              <input name="quartier_arrivee" placeholder="Quartier" value={rate.quartier_arrivee} onChange={handleChange} className="w-full bg-white border-none rounded-xl py-3 px-4 shadow-sm" />
             </div>
           </div>
-        )}
 
-        {/* Manual */}
-        {typePartner === "manual" && (
-          <div className="bg-gray-50 p-4 rounded-lg mb-6">
-            <h3 className="font-semibold mb-3">Détails Structure</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <input placeholder="Nom de la structure" value={nomStructure} onChange={(e) => setNomStructure(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Adresse" value={adresseStructure} onChange={(e) => setAdresseStructure(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Contact" value={contactStructure} onChange={(e) => setContactStructure(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Numéro d'immatricule" value={numeroImmatricule} onChange={(e) => setNumeroImmatricule(e.target.value)} className="p-2 border rounded-md"/>
+          {/* 2. POIDS & VOLUME */}
+          <div className="space-y-4">
+            <h4 className="text-sm font-bold text-gray-700 ml-1 flex items-center gap-2">
+              <HiOutlineScale/> Capacités Techniques
+            </h4>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase ml-1">Poids Min (kg)</label>
+                <input name="minPoids" value={rate.minPoids} onChange={handleChange} className="w-full bg-[#f0f5ff] border-none rounded-xl py-3 px-4 font-bold text-[#1e293b]" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase ml-1">Poids Max (kg)</label>
+                <input name="maxPoids" value={rate.maxPoids} onChange={handleChange} className="w-full bg-[#f0f5ff] border-none rounded-xl py-3 px-4 font-bold text-[#1e293b]" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase ml-1">Vol Min (m³)</label>
+                <input name="minVolume" value={rate.minVolume} onChange={handleChange} className="w-full bg-[#f0f5ff] border-none rounded-xl py-3 px-4 font-bold text-[#1e293b]" />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-gray-400 uppercase ml-1">Vol Max (m³)</label>
+                <input name="maxVolume" value={rate.maxVolume} onChange={handleChange} className="w-full bg-[#f0f5ff] border-none rounded-xl py-3 px-4 font-bold text-[#1e293b]" />
+              </div>
             </div>
           </div>
-        )}
 
-        {/* Freelancer */}
-        {typePartner === "freelancer" && (
-          <div className="bg-gray-50 p-4 rounded-lg mb-6">
-            <h3 className="font-semibold mb-3">Détails Freelancer</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-<input name="cni" type="file" accept="image/*" onChange={(e) => setCniFile(e.target.files[0])} className="p-2 border rounded-md" required />
-              <input placeholder="Caution" value={caution} onChange={(e) => setCaution(e.target.value)} className="p-2 border rounded-md"/>
-              
-              <input placeholder="Adresse" value={adresseStructure} onChange={(e) => setAdresseStructure(e.target.value)} className="p-2 border rounded-md"/>
-              <input placeholder="Contact" value={contactStructure} onChange={(e) => setContactStructure(e.target.value)} className="p-2 border rounded-md"/>
+          {/* 3. VALEURS & TARIFICATION */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-gray-100">
+            <div className="space-y-4">
+              <label className="text-sm font-bold text-gray-700 ml-1">Valeur Marchandise (Min / Max)</label>
+              <div className="flex gap-2">
+                <input name="min_valeur" type="number" value={rate.min_valeur} onChange={handleChange} className="w-1/2 bg-[#f0f5ff] border-none rounded-xl py-3 px-4 shadow-sm" />
+                <input name="max_valeur" type="number" value={rate.max_valeur} onChange={handleChange} className="w-1/2 bg-[#f0f5ff] border-none rounded-xl py-3 px-4 shadow-sm" />
+              </div>
+            </div>
+            <div className="space-y-4">
+              <label className="text-sm font-bold text-gray-700 ml-1 flex items-center gap-2">
+                <HiOutlineBanknotes className="text-[#7c3aed]"/> Tarif & Devise
+              </label>
+              <div className="flex gap-2">
+                <input name="tarif" type="number" value={rate.tarif} onChange={handleChange} className="w-2/3 bg-[#f0f5ff] border-none rounded-xl py-3 px-4 font-black text-[#7c3aed] text-lg" />
+                <input name="devise" value={rate.devise} onChange={handleChange} className="w-1/3 bg-[#f0f5ff] border-none rounded-xl py-3 px-4 text-center font-bold text-gray-400 uppercase" />
+              </div>
             </div>
           </div>
-        )}
 
-        <button type="submit" className="w-full mt-5 bg-[#ef4444] hover:bg-[#450a0a] text-white font-bold py-2 px-4 rounded-md">
-          {loading ? "Création en cours..." : "Créer le Partenaire"}
-        </button>
-      </form>
+          {/* 4. DÉLAI ESTIMÉ */}
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-gray-700 ml-1 flex items-center gap-2">
+              <HiOutlineClock className="text-[#7c3aed]"/> Délai de livraison estimé
+            </label>
+            <input name="delai_Estime" placeholder="Ex: 2 jours" value={rate.delai_Estime} onChange={handleChange} className="w-full bg-[#f0f5ff] border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-[#7c3aed]/20 outline-none" />
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-[#7c3aed] hover:bg-[#6d28d9] text-white font-bold py-5 rounded-2xl shadow-lg shadow-purple-500/20 transition-all transform active:scale-[0.98] text-lg"
+          >
+            {loading ? "Mise à jour en cours..." : "Sauvegarder les modifications"}
+          </button>
+        </form>
+      </div>
     </div>
   );
 };
 
-export default UpdateVehiculePartner;
+export default UpdateRate;

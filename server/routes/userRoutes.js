@@ -1,9 +1,11 @@
 import express from 'express';
 
-import { deleteUser,createUser,updateUser, getAllUsers,getUserById ,countryController, getTasksForLivreur, updatePassword} from '../controllers/userControllers.js';
+import {toggleUserStatus,getSellers,getDeliveries, deleteUser,createUser,updateUser, getAllUsers,getUserById ,countryController, getTasksForLivreur, updatePassword} from '../controllers/userControllers.js';
 import multer from 'multer';
 
 const router = express.Router();
+router.get('/deliveries/all', getDeliveries); // 👈 Route pour les livreurs
+router.get('/sellers/all', getSellers);
 router.get("/country", countryController.getAll);
 router.get('/:id',getUserById);
 router.get('/', getAllUsers);
@@ -37,6 +39,8 @@ router.delete("/country/:id", countryController.delete);
 router.get("/delivery/:id/tasks", getTasksForLivreur);
 
 router.put("/update-password/:id", updatePassword);
+
+router.put('/toggle-status/:id', toggleUserStatus);
 export default router;
 
 

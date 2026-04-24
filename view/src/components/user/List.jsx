@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { FaSearch } from 'react-icons/fa';
+import { HiOutlineMagnifyingGlass, HiOutlinePlus, HiOutlineUsers } from 'react-icons/hi2';
 import { Link } from 'react-router-dom';
 import DataTable from 'react-data-table-component';
 import { columns, UserButtons } from '../../utils/UserHelper';
@@ -9,136 +9,98 @@ const List = () => {
   const [users, setUsers] = useState([]);
   const [filteredUsers, setFilteredUsers] = useState([]);
   const [userLoading, setUserLoading] = useState(false);
-
+  const [search, setSearch] = useState("");
 
   const fetchUsers = async () => {
     setUserLoading(true);
     try {
       const response = await axios.get('http://localhost:3000/api/users', {
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
-        },
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
-console.log('Réponse de l\'API:', response.data);
       if (response.data.success) {
-        const data = response.data.Users.map((user) => ({
+        console.log("Utilisateurs récupérés :", response.data.Users);
+        const data = response.data.Users.map((user, index) => ({
           id: user.id,
-          name: user.name || 'Unknown',
-          city: user.city|| 'N/A',
+          sno: index + 1,
+          name: user.name || 'Inconnu',
+          city: user.city || 'N/A',
           country: user.country || 'N/A',
           telephone: user.phone_number || 'N/A',
           email: user.email || 'N/A',
           address: user.address || 'N/A',
           role: user.role || 'N/A',
+          status: user.status || 'empty',
           image: user.image || 'https://i.ibb.co/bjTyLQP6/alexander-hipp-i-EEBWg-Y-6l-A-unsplash.jpg',
-          type: user.type || 'N/A',
-          action: <UserButtons _id={user.id} onUserDeleted={fetchUsers} />, // Rechargement après suppression
+        action: <UserButtons _id={user.id} status={user.status} onUserUpdated={fetchUsers} />,
         }));
-
-
-
-        const indexedData = data.map((user, index) => ({
-          ...user,
-          sno: index + 1,
-        }));
-        // Mettre à jour les états avec les données indexées
-        setUsers(indexedData);
-        setFilteredUsers(indexedData);
+        setUsers(data);
+        setFilteredUsers(data);
       }
     } catch (error) {
-      console.error('Erreur lors du chargement des utilisateurs :', error);
-      if (error.response && !error.response.data.success) {
-        alert(error.response.data.error);
-      }
+      console.error('Erreur chargement utilisateurs :', error);
     } finally {
       setUserLoading(false);
     }
   };
 
+  useEffect(() => { fetchUsers(); }, []);
+
+  // Filtrage intégral (Nom, Téléphone, Email)
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    const term = search.toLowerCase();
+    setFilteredUsers(users.filter(u => 
+      u.name.toLowerCase().includes(term) || 
+      u.telephone.toLowerCase().includes(term) ||
+      u.email.toLowerCase().includes(term)
+    ));
+  }, [search, users]);
 
-  const filterUsers = (e) => {
-    const searchValue = e.target.value.toLowerCase();
-    const filtered = users.filter((user) => {
-      const matchesName = user.name.toLowerCase().includes(searchValue);
-      const matchesTelephone =
-        user.telephone && user.telephone.toLowerCase().includes(searchValue);
-      const matchesUpdateDate =
-        user.updateAt &&
-        new Date(user.updateAt).toLocaleDateString().includes(searchValue);
-
-      return matchesName || matchesTelephone || matchesUpdateDate;
-    });
-    setFilteredUsers(filtered);
+  const customStyles = {
+    headRow: { style: { backgroundColor: '#0f172a', minHeight: '56px', borderBottomWidth: '0px' } },
+    headCells: { style: { color: '#ffffff', fontSize: '12px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em' } },
+    rows: { style: { fontSize: '14px', fontWeight: '500', color: '#475569', minHeight: '60px', '&:hover': { backgroundColor: '#f8fafc' } } },
   };
 
   return (
-    <div className="p-6 font-outfit">
-      <div className="text-center">
-        <h3 className="text-2xl font-bold">Management Utilisateur</h3>
+    <div className="p-8 bg-[#f8fafc] min-h-full font-outfit">
+      <div className="flex flex-col md:flex-row justify-between items-end mb-8 gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-[#7c3aed] mb-1">
+            <HiOutlineUsers size={20} />
+            <span className="text-xs font-bold uppercase tracking-widest text-gray-400">Annuaire Système</span>
+          </div>
+          <h1 className="text-3xl font-extrabold text-[#1e293b]">Management Utilisateur</h1>
+        </div>
+        <Link to="/admin-dashboard/add-user" className="flex items-center gap-2 px-6 py-3 bg-[#7c3aed] text-white font-bold rounded-xl shadow-lg shadow-purple-500/20 hover:bg-[#6d28d9] transition-all text-sm">
+          <HiOutlinePlus size={18}/> Nouveau Utilisateur
+        </Link>
       </div>
 
-      <div className="flex flex-col md:flex-row justify-between items-center m-5 space-y-4 md:space-y-0">
-        <div className="relative w-[60%] md:w-auto">
-          <FaSearch
-            size={18}
-            className="absolute left-3 top-1/2 transform -translate-y-1/2 text-slate-800"
-          />
-          <input
-            type="text"
-            className="w-full bg-transparent placeholder:text-slate-800 text-slate-700 md:text-[16px] border border-slate-500 rounded-md pl-10 pr-10 py-2 focus:outline-none hover:border-slate-700 shadow-sm focus:shadow text-[12px]"
-            placeholder="Recherche Nom-Numero-Note"
-            onChange={filterUsers}
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 mb-6 flex items-center">
+        <div className="relative w-full max-w-md">
+          <HiOutlineMagnifyingGlass className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={20} />
+          <input 
+            type="text" 
+            className="w-full bg-[#f0f5ff] border-none rounded-xl py-3 pl-12 pr-4 text-sm focus:ring-2 focus:ring-[#7c3aed]/20 outline-none transition-all placeholder-gray-400 font-medium" 
+            placeholder="Chercher par nom, téléphone, email..." 
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
-     
-
-        <Link
-          to="/admin-dashboard/add-user"
-          className="shadow-md text-xl px-4 py-2 bg-[#ef4444] m-5 rounded text-white w-full md:w-auto text-center"
-        >
-          Nouveau Utilisateur
-        </Link>
-     
-
-
       </div>
-      <div>
-        <DataTable
-          columns={columns}
-          data={filteredUsers}
-          progressPending={userLoading}
+
+      <div className="bg-white rounded-[24px] shadow-sm border border-gray-100 overflow-hidden">
+        <DataTable 
+          columns={columns} 
+          data={filteredUsers} 
+          progressPending={userLoading} 
+          pagination 
           customStyles={customStyles}
-          progressComponent={<div>Chargement...</div>}
-          pagination
+          noDataComponent={<div className="p-10 text-gray-400 italic">Aucun utilisateur trouvé</div>}
         />
       </div>
     </div>
   );
-};
-
-const customStyles = {
-  headCells: {
-    style: {
-      backgroundColor: '#ef4444',
-      fontSize: '20px',
-      fontWeight: 'bold',
-      color: 'white',
-      textAlign: 'center',
-    },
-  },
-  rows: {
-    style: {
-      fontSize: '18px',
-    },
-  },
-  cells: {
-    style: {
-      fontSize: '14px',
-    },
-  },
 };
 
 export default List;

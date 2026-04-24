@@ -17,6 +17,7 @@ const apiKey = "pk.b311246e1b64f7de2cbb676db83e09ad";
 import { v4 as uuidv4 } from "uuid";
 import Delivery from "../models/users/deliveryModel.js";
 
+
 // utils/phoneValidator.js
 const validatePhoneNumber = (number, country) => {
   // Nettoyer le numéro (supprimer espaces et tirets)
@@ -398,27 +399,21 @@ else if (partner.type_partner === "manual") {
 
  
       else if (partner.type_partner === "freelancer") {
-        if (!cniFile) {
-          throw new Error("⚠️ La CNI est obligatoire pour un freelancer");
-        }
-
-        let cniUrl = null;
-        try {
-          const fdCni = new FormData();
-          fdCni.append("image", cniFile.buffer.toString("base64"));
-          const uploadCni = await axios.post(
-            `https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`,
-            fdCni,
-            { headers: fdCni.getHeaders(), timeout: 30000 }
-          );
-          cniUrl = uploadCni.data.data.url;
-        } catch (uploadErr) {
-          throw new Error("❌ Échec de l'upload de la CNI");
+       // ✅ Version simplifiée : plus d'upload CNI
+        // On s'assure juste d'avoir l'id_freelancer (le userId du livreur)
+        if (!data.id_freelancer) {
+          throw new Error("⚠️ L'ID du livreur (id_freelancer) est obligatoire");
         }
 
         child = await new Promise((resolve, reject) => {
           PartnerFreelancer.create(
-            { ...data, id_partner: partner.id_partner, cni: cniUrl },
+            { 
+              id_freelancer: data.id_freelancer, 
+              id_partner: partner.id_partner,
+              id_vehicule: data.id_vehicule,
+              adresse_structure: data.adresse_structure,
+              contact_structure: data.contact_structure 
+            },
             (err, result) => {
               if (err) return reject(err);
               resolve(result);
@@ -536,77 +531,43 @@ else if (partner.type_partner === "manual") {
   // 🔹 Supprimer un partenaire + enfant
 // 🔹 Supprimer un partenaire + enfant + relations véhicul
 delete: async (req, res) => {
-  try {
-    const { id } = req.params;
+    try {
+      const { id } = req.params;
+      if (!id) return res.status(400).json({ message: "ID manquant" });
 
-    // Récupérer le partenaire
-    const partner = await new Promise((resolve, reject) => {
-      DeliveryPartner.getById(id, (err, result) => {
-        if (err) return reject(err);
-        resolve(result);
-      });
-    });
+      // 1. Récupérer les détails avant suppression pour identifier l'utilisateur
+      const partner = await DeliveryPartner.getById(id);
+      if (!partner) return res.status(404).json({ message: "Partenaire introuvable" });
 
-    if (!partner) return res.status(404).json({ message: "Partenaire introuvable" });
+      const userIdToDelete = partner.type_partner === "manual" 
+        ? partner.details?.manager_id 
+        : partner.details?.id_freelancer;
 
-    // Supprimer l’enfant selon le type
-    if (partner.type_partner === "application" && partner.details?.id_application) {
+      // 2. Supprimer le partenaire (Table parent)
+      // MySQL s'occupe de supprimer les zones, véhicules et tarifs via ON DELETE CASCADE
       await new Promise((resolve, reject) => {
-        ApplicationPartner.delete(partner.details.id_application, (err) => {
+        DeliveryPartner.delete(id, (err) => {
           if (err) return reject(err);
           resolve();
         });
       });
-    } else if (partner.type_partner === "manual" && partner.details?.id_manual) {
-      await new Promise((resolve, reject) => {
-         if (partner.details.manager_id) {
-     
-          User.deleteById(partner.details.manager_id, (err) => {
-            if (err) return reject(err);
-            console.log(`🗑️ Utilisateur manager ${partner.details.manager_id} supprimé`);
-            resolve();
-          });
-        }
-      
-        ManualPartner.delete(partner.details.id_manual, (err) => {
-          if (err) return reject(err);
-          resolve();
-        });
+
+      // 3. Supprimer le compte utilisateur de la table 'users'
+      if (userIdToDelete) {
+        await User.deleteById(userIdToDelete);
+        console.log(`🗑️ Compte user ${userIdToDelete} nettoyé`);
+      }
+
+      return res.status(200).json({ 
+        success: true, 
+        message: "🗑️ Partenaire et toutes ses données supprimés avec succès" 
       });
-    } else if (partner.type_partner === "freelancer" && partner.details?.id_freelancer) {
-      await new Promise((resolve, reject) => {
-        PartnerFreelancer.delete(partner.details.id_freelancer, (err) => {
-          if (err) return reject(err);
-          resolve();
-        });
-      });
+
+    } catch (err) {
+      console.error("❌ Erreur deletePartner:", err);
+      return res.status(500).json({ success: false, message: "Erreur lors de la suppression" });
     }
-
-    // 🔹 Supprimer toutes les relations véhicules
-    await new Promise((resolve, reject) => {
-      const sql = "DELETE FROM delivery_partner_vehicule WHERE partner_id = ?";
-      db.query(sql, [id], (err) => {
-        if (err) return reject(err);
-        resolve();
-      });
-    });
-
-    // 🔹 Supprimer le partenaire
-    await new Promise((resolve, reject) => {
-      DeliveryPartner.delete(id, (err) => {
-        if (err) return reject(err);
-        resolve();
-      });
-    });
-
-    res.json({ message: "🗑️ Partenaire et relations véhicules supprimés avec succès" });
-
-  } catch (err) {
-    console.error("Erreur delete:", err);
-    res.status(500).json({ message: "Erreur serveur" });
-  }
-},
-
+  },
 update: async (req, res) => {
   try {
     const { id } = req.params;
@@ -836,135 +797,139 @@ unlinkVehicule: async (req, res) => {
 createRate: async (req, res) => {
   try {
     const data = req.body;
-    // On extrait zone_arrive (frontend) mais on le mappe mentalement vers zone_arrivee (DB)
+    
+    // 1️⃣ Extraction des données
     let {
       partner_id,
       zone_depart,
-      zone_arrive, // Frontend envoie ça
+      zone_arrive,
       country_depart,
       city_depart,
+      quartier_depart, 
       country_arrive,
       city_arrive,
-      minPoids,
-      maxPoids,
-      minVolume,
-      maxVolume,
-      min_valeur,
-      max_valeur,
-      tarif,
-      delai_Estime,
-      devise,
+      quartier_arrivee,
+      minPoids, maxPoids, minVolume, maxVolume,
+      min_valeur, max_valeur, tarif, delai_Estime, devise,
     } = data;
 
-    console.log("📦 Début création tarif. Données reçues:", { partner_id, zone_depart, zone_arrive });
-
-    // 1️⃣ Validation des champs requis
+    // 2️⃣ Validation des champs obligatoires
     if (!partner_id || !zone_depart || !zone_arrive || !minPoids || !maxPoids || !tarif) {
       return res.status(400).json({ message: "⚠️ Champs obligatoires manquants." });
     }
 
-    // 2️⃣ Parsing des nombres (Gestion des virgules et conversion)
+    // 3️⃣ Normalisation des données
     const poidsMin = parseFloat(String(minPoids).replace(',', '.'));
     const poidsMax = parseFloat(String(maxPoids).replace(',', '.'));
     const volumeMin = parseFloat(String(minVolume).replace(',', '.'));
     const volumeMax = parseFloat(String(maxVolume).replace(',', '.'));
     const tarifVal = parseFloat(String(tarif).replace(',', '.'));
     
-    // Valeurs par défaut
-    const valMin = min_valeur ? parseFloat(String(min_valeur)) : 5000;
-    const valMax = max_valeur ? parseFloat(String(max_valeur)) : 50000000;
+    const qDep = quartier_depart?.trim() || null;
+    const qArr = quartier_arrivee?.trim() || null;
 
-    // 3️⃣ Normalisation des lieux (Attention: on utilise zone_arrive ici)
-    // On ajoute des logs pour voir si ça bloque ici
-    console.log("🔄 Validation des zones via LocationIQ...");
+    // 4️⃣ Normalisation géographique via API (LocationIQ)
     const depCheck = await validateLocationZone(country_depart, city_depart, zone_depart);
     const arrCheck = await validateLocationZone(country_arrive, city_arrive, zone_arrive);
 
     if (!depCheck.success || !arrCheck.success) {
-      return res.status(400).json({ message: "❌ Lieux invalides (API Location)." });
+      return res.status(400).json({ message: "❌ Localisation invalide." });
     }
 
-    const normZoneDep = depCheck.normalized.zone;
-    const normZoneArr = arrCheck.normalized.zone; // C'est la valeur propre qu'on mettra dans 'zone_arrivee'
+    const normCityDep = depCheck.normalized.city;
+    const normCityArr = arrCheck.normalized.city;
 
-   // 8️⃣ Vérifier compatibilité stricte véhicule (doit correspondre exactement à un type véh du partner)
+    // 🔥 5️⃣ VALIDATIONS DE SÉCURITÉ TRAJET (Nouveau)
+    
+    // Cas A : Même Zone (ex: Commune) sans précision de quartiers
+    if (zone_depart === zone_arrive && !qDep && !qArr) {
+      return res.status(400).json({ 
+        message: "⚠️ Trajet invalide : Pour une livraison dans la même zone, vous devez préciser les quartiers." 
+      });
+    }
+
+    // Cas B : Même Ville + Même Quartier (Doublon de trajet)
+    if (normCityDep === normCityArr && qDep && qArr && qDep.toLowerCase() === qArr.toLowerCase()) {
+      return res.status(400).json({ 
+        message: "⚠️ Trajet invalide : Le quartier de départ et d'arrivée ne peuvent pas être les mêmes dans la même ville." 
+      });
+    }
+
+    // 6️⃣ ANTI-DOUBLON (Vérification en base de données)
+    const duplicateCheckSql = `
+      SELECT id_tarif FROM delivery_rates 
+      WHERE partner_id = ? 
+      AND country_depart = ? AND city_depart = ? AND (quartier_depart = ? OR (quartier_depart IS NULL AND ? IS NULL))
+      AND country_arrive = ? AND city_arrive = ? AND (quartier_arrivee = ? OR (quartier_arrivee IS NULL AND ? IS NULL))
+      AND min_poids = ? AND max_poids = ? AND min_volume = ? AND max_volume = ?
+      LIMIT 1
+    `;
+
+    const existingRate = await new Promise((resolve, reject) => {
+      db.query(duplicateCheckSql, 
+        [partner_id, depCheck.normalized.country, normCityDep, qDep, qDep, arrCheck.normalized.country, normCityArr, qArr, qArr, poidsMin, poidsMax, volumeMin, volumeMax], 
+        (err, results) => {
+          if (err) reject(err);
+          resolve(results.length > 0 ? results[0] : null);
+      });
+    });
+
+    if (existingRate) {
+      return res.status(409).json({ message: "⚠️ Ce tarif existe déjà pour ce trajet exact." });
+    }
+
+    // 7️⃣ Vérifier la compatibilité véhicule (Epsilon 0.01)
     const vehicules = await new Promise((resolve, reject) => {
       DeliveryPartner.getVehicules(partner_id, (err, rows) => {
-        if (err) return reject(err);
+        if (err) reject(err);
         resolve(rows || []);
       });
     });
 
-    if (!vehicules.length) {
-      return res.status(400).json({ message: "❌ Ce partenaire n’a aucun véhicule enregistré." });
-    }
-
-    console.log("vehicules du partenaire:", vehicules);
-    console.log("✅ Vérification compatibilité stricte véhicule...");
-
+    const epsilon = 0.01;
     const vehiculeCompatible = vehicules.find((v) => {
-      // Conversion explicite des valeurs BDD
       const vMinCap = parseFloat(v.min_capacity);
       const vMaxCap = parseFloat(v.capacity);
       const vMinVol = parseFloat(v.min_volume);
       const vMaxVol = parseFloat(v.max_volume);
 
-      // CORRECTION ICI : Utilisation d'une marge d'erreur (epsilon) de 0.01 
-      // pour ignorer les micro-différences de décimales ou de formatage.
-      const epsilon = 0.01;
-
-      const poidsOk = 
-        Math.abs(poidsMin - vMinCap) < epsilon && 
-        Math.abs(poidsMax - vMaxCap) < epsilon;
-
-      const volumeOk = 
-        Math.abs(volumeMin - vMinVol) < epsilon && 
-        Math.abs(volumeMax - vMaxVol) < epsilon;
-
-      console.log(`🔹 Test véhicule: ${v.NomVehicule}`, { 
-        vMinCap, vMaxCap, vMinVol, vMaxVol, 
-        poidsMin, poidsMax, volumeMin, volumeMax, // Ajout pour debug
-        poidsOk, volumeOk 
-      });
-      
-      return poidsOk && volumeOk;
+      return (Math.abs(poidsMin - vMinCap) < epsilon && Math.abs(poidsMax - vMaxCap) < epsilon) &&
+             (Math.abs(volumeMin - vMinVol) < epsilon && Math.abs(volumeMax - vMaxVol) < epsilon);
     });
 
     if (!vehiculeCompatible) {
-      return res.status(400).json({
-        message: "❌ Aucun véhicule du partenaire ne correspond exactement à cette plage de poids et de volume.",
-      });
+      return res.status(400).json({ message: "❌ Aucun véhicule compatible trouvé." });
     }
 
-    // 5️⃣ Création (Attention au nom de colonne 'zone_arrivee')
+    // 8️⃣ Création finale
     const newRate = await DeliveryRate.create({
       partner_id,
-      zone_depart: normZoneDep,
-      zone_arrivee: normZoneArr, // Ici on mappe 'normZoneArr' vers la colonne 'zone_arrivee'
+      zone_depart: depCheck.normalized.zone,
+      zone_arrivee: arrCheck.normalized.zone,
       country_depart: depCheck.normalized.country,
-      city_depart: depCheck.normalized.city,
+      city_depart: normCityDep,
+      quartier_depart: qDep,
       country_arrive: arrCheck.normalized.country,
-      city_arrive: arrCheck.normalized.city,
+      city_arrive: normCityArr,
+      quartier_arrivee: qArr,
       min_poids: poidsMin,
       max_poids: poidsMax,
       min_volume: volumeMin,
       max_volume: volumeMax,
-      min_valeur: valMin,
-      max_valeur: valMax,
+      min_valeur: min_valeur || 5000,
+      max_valeur: max_valeur || 50000000,
       tarif: tarifVal,
       delai_estime: parseFloat(String(delai_Estime || 0)),
-      devise,
+      devise: devise || 'XAF',
     });
 
-    console.log("✅ Tarif créé avec succès ! ID:", newRate.id);
     return res.status(201).json({ message: "✅ Tarif créé avec succès", rate: newRate });
 
   } catch (err) {
-    console.error("🔥 Erreur création tarif:", err);
+    console.error("🔥 Erreur:", err);
     return res.status(500).json({ message: "Erreur serveur", error: err.message });
   }
 },
-
 
 
   // 🟦 Lister les tarifs d’un partenaire
@@ -1478,7 +1443,36 @@ export const deleteDelivery = (req, res) => {
 
 
 
+export const updatePartner = async (req, res) => {
+  const { id } = req.params; // id_partner
+  const data = req.body;
 
+  try {
+    // 1. Mise à jour de la table principale
+    await new Promise((resolve, reject) => {
+      DeliveryPartner.update(id, data, (err) => err ? reject(err) : resolve());
+    });
+
+    // 2. Mise à jour des tables de détails selon le type
+    if (data.type_partner === "freelancer") {
+      await new Promise((resolve, reject) => {
+        PartnerFreelancer.update(data.id_freelancer, {
+          id_vehicule: data.id_vehicule,
+          adresse_structure: data.adresse_structure,
+          contact_structure: data.contact_structure
+        }, (err) => err ? reject(err) : resolve());
+      });
+    } else if (data.type_partner === "manual") {
+      await new Promise((resolve, reject) => {
+        ManualPartner.update(data.id_manual, data, (err) => err ? reject(err) : resolve());
+      });
+    }
+
+    res.json({ success: true, message: "✅ Partenaire mis à jour avec succès" });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
 
 
 

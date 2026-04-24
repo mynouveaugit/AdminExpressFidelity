@@ -43,12 +43,17 @@ export const VehiculeButtons = ({ _id, onVehiculeDeleted }) => {
     </div>
   );
 };
-
-export const columns = [
-  { name: "Num", selector: (row) => row.sno, width: "80px" },
-  { name: "Nom", selector: (row) => row.NomVehicule, sortable: true },
-  { name: "Capacité (kg)", selector: (row) => row.capacity, sortable: true },
-  { name: "Volume (m³)", selector: (row) => row.max_volume, sortable: true },
-  { name: "Description", selector: (row) => row.description, grow: 2 },
-  { name: "Actions", selector: (row) => row.action, center: true, width: "200px" },
+const columns = [
+  { name: "N°", selector: (row) => row.sno, width: "60px" },
+  { name: "Modèle / Type", selector: (row) => row.NomVehicule, sortable: true, minWidth: "150px" },
+  { name: "Charge (kg)", selector: (row) => `${row.min_capacity} - ${row.capacity}`, sortable: true, minWidth: "150px" },
+  { name: "Volume (m³)", selector: (row) => `${row.min_volume} - ${row.max_volume}`, sortable: true, minWidth: "150px" },
+  { name: "Description", selector: (row) => row.description, grow: 2, wrap: true, minWidth: "150px" },
+  { 
+    name: "Actions", 
+    selector: (row) => row.action, 
+    center: true, 
+    width: "320px", // Augmenté de 160px à 220px pour laisser place au bouton Supprimer
+    ignoreRowClick: true, 
+  }
 ];

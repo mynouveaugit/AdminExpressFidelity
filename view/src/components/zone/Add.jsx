@@ -1,23 +1,20 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import { FaArrowLeft } from "react-icons/fa";
+import { HiOutlineArrowLeft, HiOutlineMapPin, HiOutlineGlobeEuropeAfrica, HiOutlineCheckCircle } from "react-icons/hi2";
 import { useNavigate } from "react-router-dom";
 
 const AddZone = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
-  const [countries, setCountries] = useState([]); // ✅ Liste des pays
+  const [countries, setCountries] = useState([]);
   const [zone, setZone] = useState({ country: "", city: "" });
 
-  // 🔄 Charger les pays au montage
   useEffect(() => {
     const fetchCountries = async () => {
       try {
         const res = await axios.get("http://localhost:3000/api/users/country");
-        console.log("Pays récupérés :", res.data);
         setCountries(res.data.countries || []);
       } catch (err) {
-        console.error("Erreur récupération pays :", err);
         alert("Impossible de charger la liste des pays");
       }
     };
@@ -30,6 +27,7 @@ const AddZone = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // Restauration de ta validation de champs
     if (!zone.country || !zone.city) {
       return alert("Veuillez sélectionner un pays et entrer une ville");
     }
@@ -37,10 +35,10 @@ const AddZone = () => {
     setLoading(true);
     try {
       await axios.post("http://localhost:3000/api/zones", zone);
-      alert("✅ Zone ajoutée avec succès");
+      alert("✅ Zone ajoutée avec succès"); // Ton message original
       navigate(-1);
     } catch (err) {
-      console.error("Erreur ajout zone :", err);
+      // Restauration du message dynamique de ton backend
       alert(err.response?.data?.message || "Erreur lors de l'ajout");
     } finally {
       setLoading(false);
@@ -48,54 +46,62 @@ const AddZone = () => {
   };
 
   return (
-    <div className="bg-sky-100 w-full min-h-screen pt-2 pb-20 p-6 rounded-md font-outfit">
-      <button
-        onClick={() => window.history.back()}
-        className="m-5 flex text-xl items-center text-[#ef4444] hover:text-[#450a0a] mb-4"
-      >
-        <FaArrowLeft size={20} className="mr-2" /> Retour
+    <div className="bg-[#24224A] min-h-screen p-8 font-outfit text-white">
+      <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-white/70 hover:text-[#FFB930] font-bold mb-8 transition-colors">
+        <HiOutlineArrowLeft size={20} /> Retour
       </button>
 
-      <form
-        className="max-w-lg shadow-2xl mx-auto bg-white p-8 rounded-xl w-[90%] font-outfit mb-2"
-        onSubmit={handleSubmit}
-      >
-        <h2 className="text-2xl font-bold mb-6">Ajouter une Zone</h2>
+      <div className="max-w-xl mx-auto bg-white/5 rounded-[2.5rem] border border-white/10 p-10">
+        <div className="flex flex-col items-center mb-10 text-center">
+          <div className="w-16 h-16 bg-[#C54897]/20 text-[#C54897] rounded-2xl flex items-center justify-center mb-4">
+            <HiOutlineMapPin size={32} />
+          </div>
+          <h2 className="text-3xl font-extrabold text-[#FFB930]">Ajouter une Zone</h2>
+          <p className="text-white/40 mt-2 font-medium">Étendez votre réseau logistique</p>
+        </div>
 
-        {/* ✅ Sélection pays */}
-        <label className="block mb-1 text-sm font-medium">Pays</label>
-        <select
-          name="country"
-          value={zone.country}
-          onChange={handleChange}
-          className="p-2 border rounded-md w-full mb-3"
-          required
-        >
-          <option value="">-- Sélectionner un pays --</option>
-          {countries.map((c) => (
-            <option key={c.id} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-white/70 ml-1 flex items-center gap-2">
+              <HiOutlineGlobeEuropeAfrica className="text-[#C54897]"/> Pays d'opération
+            </label>
+            <select
+              name="country"
+              value={zone.country}
+              onChange={handleChange}
+              className="w-full bg-white/10 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-[#C54897]/50 outline-none font-bold text-white"
+              required
+            >
+              <option value="" className="text-[#24224A]">-- Sélectionner un pays --</option>
+              {countries.map((c) => (
+                <option key={c.id} value={c.name} className="text-[#24224A]">{c.name}</option>
+              ))}
+            </select>
+          </div>
 
-        <label className="block mb-1 text-sm font-medium">Ville</label>
-        <input
-          name="city"
-          placeholder="Nom de la ville"
-          value={zone.city}
-          onChange={handleChange}
-          className="p-2 border rounded-md w-full"
-          required
-        />
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-white/70 ml-1 flex items-center gap-2">
+              <HiOutlineMapPin className="text-[#C54897]"/> Ville / Commune
+            </label>
+            <input
+              name="city"
+              placeholder="Ex: Bamako, Dakar, Abidjan..."
+              value={zone.city}
+              onChange={handleChange}
+              className="w-full bg-white/10 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-[#C54897]/50 outline-none placeholder-white/20 font-medium text-white"
+              required
+            />
+          </div>
 
-        <button
-          type="submit"
-          className="w-full mt-5 bg-[#ef4444] hover:bg-[#450a0a] text-white font-bold py-2 px-4 rounded-md"
-        >
-          {loading ? "Enregistrement..." : "Ajouter Zone"}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-[#7CB888] hover:bg-[#689c73] text-white font-bold py-5 rounded-2xl shadow-lg transition-all active:scale-[0.98] text-lg flex items-center justify-center gap-2"
+          >
+            {loading ? "Enregistrement..." : <><HiOutlineCheckCircle size={24}/> Créer la Zone</>}
+          </button>
+        </form>
+      </div>
     </div>
   );
 };

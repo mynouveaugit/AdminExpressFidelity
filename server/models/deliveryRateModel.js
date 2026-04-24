@@ -3,68 +3,105 @@ import db from "../db/db.js";
 import { v4 as uuidv4 } from "uuid";
 
 const DeliveryRate = {
-  // 🔹 Créer un tarif
-// 🔹 Créer un tarif
-  create: async (data) => {
+create: (data) => {
     return new Promise((resolve, reject) => {
       const id_tarif = uuidv4();
-
       const sql = `
         INSERT INTO delivery_rates (
-          id_tarif, min_poids, max_poids, min_volume, max_volume,
-          min_valeur, max_valeur, tarif, delai_estime, devise,
-          partner_id, zone_depart, zone_arrivee,
-          country_depart, city_depart, country_arrive, city_arrive
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id_tarif, partner_id, 
+          zone_depart, zone_arrivee, 
+          country_depart, city_depart, quartier_depart,
+          country_arrive, city_arrive, quartier_arrivee,
+          min_poids, max_poids, 
+          min_volume, max_volume, 
+          min_valeur, max_valeur, 
+          tarif, delai_estime, devise
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `;
 
-      const values = [
+      const params = [
         id_tarif,
-        data.min_poids || null,
-        data.max_poids || null,
-        data.min_volume || null,
-        data.max_volume || null,
-        data.min_valeur || null,
-        data.max_valeur || null,
-        data.tarif,
-        data.delai_estime || null,
-        data.devise || "XAF",
         data.partner_id,
         data.zone_depart,
         data.zone_arrivee,
         data.country_depart,
         data.city_depart,
+        data.quartier_depart || null, // Gère le cas vide
         data.country_arrive,
         data.city_arrive,
+        data.quartier_arrivee || null, // Gère le cas vide
+        data.min_poids,
+        data.max_poids,
+        data.min_volume,
+        data.max_volume,
+        data.min_valeur,
+        data.max_valeur,
+        data.tarif,
+        data.delai_estime,
+        data.devise || 'XAF'
       ];
 
-      db.query(sql, values, (err, result) => {
-        if (err) return reject(err);
-        resolve({ id_tarif, ...data });
+      db.query(sql, params, (err, result) => {
+        if (err) {
+          console.error("❌ Erreur SQL (Create Rate):", err);
+          return reject(err);
+        }
+        resolve({ id: id_tarif, ...data });
       });
     });
   },
 
-  // 🔹 Modifier un tarif
-  update: async (id_tarif, data) => {
+  update: (id, data) => {
     return new Promise((resolve, reject) => {
-      const fields = [];
-      const values = [];
+      const sql = `
+        UPDATE delivery_rates 
+        SET 
+          zone_depart = ?, 
+          zone_arrivee = ?, 
+          country_depart = ?, 
+          city_depart = ?, 
+          quartier_depart = ?,
+          country_arrive = ?, 
+          city_arrive = ?, 
+          quartier_arrivee = ?,
+          min_poids = ?, 
+          max_poids = ?, 
+          min_volume = ?, 
+          max_volume = ?, 
+          min_valeur = ?, 
+          max_valeur = ?, 
+          tarif = ?, 
+          delai_estime = ?, 
+          devise = ?
+        WHERE id_tarif = ?
+      `;
 
-      Object.entries(data).forEach(([key, val]) => {
-        if (val !== undefined && val !== null) {
-          fields.push(`${key} = ?`);
-          values.push(val);
+      const params = [
+        data.zone_depart,
+        data.zone_arrivee,
+        data.country_depart,
+        data.city_depart,
+        data.quartier_depart || null,
+        data.country_arrive,
+        data.city_arrive,
+        data.quartier_arrivee || null,
+        data.min_poids,
+        data.max_poids,
+        data.min_volume,
+        data.max_volume,
+        data.min_valeur,
+        data.max_valeur,
+        data.tarif,
+        data.delai_estime,
+        data.devise,
+        id
+      ];
+
+      db.query(sql, params, (err, result) => {
+        if (err) {
+          console.error("❌ Erreur SQL (Update Rate):", err);
+          return reject(err);
         }
-      });
-
-      if (fields.length === 0) {
-        return reject(new Error("Aucune donnée à mettre à jour"));
-      }
-
-      const sql = `UPDATE delivery_rates SET ${fields.join(", ")} WHERE id_tarif = ?`;
-      db.query(sql, [...values, id_tarif], (err, result) => {
-        if (err) return reject(err);
         resolve(result);
       });
     });

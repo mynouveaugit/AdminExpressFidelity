@@ -11,7 +11,7 @@ const login = async (req, res) => {
   try {
     const { identifier, password } = req.body;
    
-console.log('Données reçues pour login:', req.body);
+    console.log('Données reçues pour login:', req.body);
     if (!identifier || !password) {
       return res.status(400).json({ success: false, message: 'Email/Numéro et mot de passe requis' });
     }
@@ -23,24 +23,33 @@ console.log('Données reçues pour login:', req.body);
         resolve(results.length > 0 ? results[0] : null);
       });
     });
+    
     if (!user) {
       return res.status(401).json({ success: false, message: 'Identifiants incorrects' });
     }
 
     // 2️⃣ Vérification du mot de passe
-    console.log(password)
-    console.log(user)
-
     console.log('Password envoyé par le front:', JSON.stringify(password));
-console.log('Hash stocké en BDD:', user.password);
-const isMatch = await bcrypt.compare(password, user.password);
-console.log('Résultat bcrypt.compare:', isMatch);
+    console.log('Hash stocké en BDD:', user.password);
+    const isMatch = await bcrypt.compare(password, user.password);
+    console.log('Résultat bcrypt.compare:', isMatch);
 
     if (!isMatch) {
       return res.status(401).json({ success: false, message: 'Identifiants incorrects' });
     }
 
-    console.log(`✅ Utilisateur connecté:`);
+    // =========================================================
+    // 🚨 2.5 VÉRIFICATION DU STATUT (LE BLOCAGE EST ICI) 🚨
+    // =========================================================
+    if (user.status === 'inactive') {
+      console.log(`❌ Tentative de connexion bloquée (Compte inactif) : ${user.email}`);
+      return res.status(403).json({ 
+        success: false, 
+        message: "Accès refusé. Votre compte a été désactivé par l'administration." 
+      });
+    }
+
+    console.log(`✅ Utilisateur connecté: ${user.email}`);
 
     // 3️⃣ Génération du token JWT
     const token = jwt.sign(
@@ -49,7 +58,6 @@ console.log('Résultat bcrypt.compare:', isMatch);
       { expiresIn: '2h' }
     );
 
-    
     // 4️⃣ Récupération des infos enfant selon le rôle
     let childData = null;
 
@@ -116,7 +124,5 @@ console.log('Résultat bcrypt.compare:', isMatch);
     res.status(500).json({ success: false, message: 'Erreur serveur' });
   }
 };
-
-
 
 export default login;

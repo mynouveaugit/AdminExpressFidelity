@@ -38,8 +38,6 @@ update: async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Vérifier si ce pays est utilisé par un user
-    console.log("fjfjfjjfjf ffjfjjf fjfjjffj")
     const used = await Country.hasUsers(id);
     if (used) {
       return res.status(400).json({

@@ -142,48 +142,58 @@ getByIdAsync: (id) => {
   });
 },
 getById: async (id) => {
-    return new Promise(async (resolve, reject) => {
-      try {
-        // 1. Récupérer le partenaire principal
-        const partner = await new Promise((res, rej) => {
-          const sql = `SELECT * FROM delivery_partners WHERE id_partner = ?`;
-          db.query(sql, [id], (err, results) => {
+  return new Promise(async (resolve, reject) => {
+    try {
+      // 1. Récupérer le partenaire principal
+      const partner = await new Promise((res, rej) => {
+        const sql = `SELECT * FROM delivery_partners WHERE id_partner = ?`;
+        db.query(sql, [id], (err, results) => {
+          if (err) return rej(err);
+          if (results.length === 0) return res(null);
+          res(results[0]);
+        });
+      });
+
+      if (!partner) return resolve(null);
+
+      // 2. Récupérer les détails selon le type
+      let details = null;
+      if (partner.type_partner === "manual") {
+        details = await new Promise((res, rej) => {
+          db.query("SELECT * FROM manual_partners WHERE id_partner = ?", [id], (err, rows) => {
             if (err) return rej(err);
-            if (results.length === 0) return res(null);
-            res(results[0]);
+            res(rows[0] || null);
           });
         });
-
-        if (!partner) return resolve(null);
-
-        // 2. Récupérer les détails selon le type (Manual, App, Freelancer)
-        let details = null;
-        if (partner.type_partner === "manual") {
-          details = await new Promise((res, rej) => {
-            db.query("SELECT * FROM manual_partners WHERE id_partner = ?", [id], (err, rows) => {
-              if (err) return rej(err);
-              res(rows[0] || null);
-            });
+      } else if (partner.type_partner === "application") {
+        details = await new Promise((res, rej) => {
+          db.query("SELECT * FROM application_partners WHERE id_partner = ?", [id], (err, rows) => {
+            if (err) return rej(err);
+            res(rows[0] || null);
           });
-        } else if (partner.type_partner === "application") {
-          details = await new Promise((res, rej) => {
-            db.query("SELECT * FROM application_partners WHERE id_partner = ?", [id], (err, rows) => {
-              if (err) return rej(err);
-              res(rows[0] || null);
-            });
+        });
+      } else if (partner.type_partner === "freelancer") {
+        details = await new Promise((res, rej) => {
+          db.query("SELECT * FROM partner_freelancers WHERE id_partner = ?", [id], (err, rows) => {
+            if (err) return rej(err);
+            res(rows[0] || null);
           });
-        } else if (partner.type_partner === "freelancer") {
-          details = await new Promise((res, rej) => {
-            db.query("SELECT * FROM partner_freelancers WHERE id_partner = ?", [id], (err, rows) => {
-              if (err) return rej(err);
-              res(rows[0] || null);
-            });
-          });
-        }
-        partner.details = details; // ✅ On attache les détails
+        });
+      }
+      partner.details = details;
 
-        // 3. Récupérer les véhicules
-        partner.vehicules = await new Promise((res, rej) => {
+      // 3. Récupérer les véhicules (LOGIQUE DIFFÉRENCIÉE)
+      let vehicules = [];
+      if (partner.type_partner === "freelancer" && partner.details?.id_vehicule) {
+        vehicules = await new Promise((res, rej) => {
+          const sql = `SELECT * FROM type_vehicule WHERE IdVehicule = ?`;
+          db.query(sql, [partner.details.id_vehicule], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
+      } else {
+        vehicules = await new Promise((res, rej) => {
           const vehiculeSql = `
             SELECT DISTINCT v.* FROM type_vehicule v
             INNER JOIN delivery_partner_vehicule pv ON v.IdVehicule = pv.vehicule_id
@@ -193,9 +203,26 @@ getById: async (id) => {
             res(rows || []);
           });
         });
+      }
+      partner.vehicules = vehicules;
 
-        // 4. Récupérer les zones
-        partner.zones = await new Promise((res, rej) => {
+      // 4. Récupérer les zones (LOGIQUE DIFFÉRENCIÉE) ✅ CORRECTION ICI
+      let zones = [];
+      if (partner.type_partner === "freelancer" && partner.details) {
+        // Pour Freelancer, on va chercher dans la table 'livreurs' via son id_freelancer
+        zones = await new Promise((res, rej) => {
+          const zoneSql = `
+            SELECT DISTINCT z.* FROM zones z
+            INNER JOIN livreurs l ON (z.id_zone = l.id_zone_base OR z.id_zone = l.id_zone_couverte)
+            WHERE l.user_id = ?`;
+          db.query(zoneSql, [partner.details.id_freelancer], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
+      } else {
+        // Pour les autres, table pivot classique
+        zones = await new Promise((res, rej) => {
           const zoneSql = `
             SELECT z.* FROM zones z
             INNER JOIN delivery_partner_zones dpz ON z.id_zone = dpz.zone_id
@@ -205,36 +232,44 @@ getById: async (id) => {
             res(rows || []);
           });
         });
-
-        // 5. Récupérer les utilisateurs (seulement pour manual)
-        if (partner.type_partner === "manual") {
-          partner.users = await new Promise((res, rej) => {
-            const livreursSql = `
-              SELECT u.*, l.* FROM livreurs l
-              INNER JOIN users u ON u.id = l.user_id
-              WHERE l.partner_id = ?`;
-            db.query(livreursSql, [id], (err, rows) => {
-              if (err) return rej(err);
-              res(rows || []);
-            });
-          });
-        } else {
-          partner.users = [];
-        }
-
-        // Tout est chargé, on renvoie l'objet complet
-        resolve(partner);
-
-      } catch (error) {
-        reject(error);
       }
-    });
-  },
+      partner.zones = zones;
 
+      // 5. Récupérer les livreurs (Identité)
+      let livreurs = [];
+      if (partner.type_partner === "manual") {
+        livreurs = await new Promise((res, rej) => {
+          const sql = `
+            SELECT u.id AS user_id, u.name, u.firstname, u.email, u.phone_number, u.image, u.city, u.country, l.*
+            FROM livreurs l
+            INNER JOIN users u ON u.id = l.user_id
+            WHERE l.partner_id = ?`;
+          db.query(sql, [id], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
+      } else if (partner.type_partner === "freelancer" && partner.details) {
+        livreurs = await new Promise((res, rej) => {
+          const sql = `
+            SELECT u.id AS user_id, u.name, u.firstname, u.email, u.phone_number, u.image, u.city, u.country, l.*
+            FROM users u
+            INNER JOIN livreurs l ON u.id = l.user_id
+            WHERE u.id = ?`;
+          db.query(sql, [partner.details.id_freelancer], (err, rows) => {
+            if (err) return rej(err);
+            res(rows || []);
+          });
+        });
+      }
+      partner.livreurs = livreurs;
 
-
-
-
+      resolve(partner);
+    } catch (error) {
+      reject(error);
+    }
+  });
+},
 
   update: (id, data, callback) => {
     const sql = `
@@ -245,10 +280,16 @@ getById: async (id) => {
     db.query(sql, [data.nom_partner, data.success_rate, data.deadline, data.type_partner, id], callback);
   },
 
-  delete: (id, callback) => {
-    db.query("DELETE FROM delivery_partners WHERE id_partner = ?", [id], callback);
+delete: (id, callback) => {
+    const sql = "DELETE FROM delivery_partners WHERE id_partner = ?";
+    db.query(sql, [id], (err, result) => {
+      if (err) {
+        console.error("❌ Erreur SQL delete:", err);
+        return callback(err);
+      }
+      callback(null, result);
+    });
   },
-
 
 
    addVehicules: (partnerId, vehiculeIds, callback) => {

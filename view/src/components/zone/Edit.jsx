@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import axios from "axios";
+import { HiOutlineArrowLeft, HiOutlinePencilSquare, HiOutlineGlobeEuropeAfrica, HiOutlineMapPin } from "react-icons/hi2";
 
 const EditZone = () => {
   const { id } = useParams();
@@ -26,7 +27,6 @@ const EditZone = () => {
         setCountries(res.data.countries || []);
       } catch (err) {
         console.error("Erreur récupération pays :", err);
-        alert("Impossible de charger les pays");
       }
     };
 
@@ -46,60 +46,77 @@ const EditZone = () => {
       alert("✅ Zone mise à jour !");
       navigate(-1);
     } catch (err) {
-      console.error("Erreur mise à jour :", err);
+      // Restauration de ton erreur dynamique originale
       alert(err.response?.data?.message || "Erreur lors de la mise à jour");
     }
   };
 
-  if (loading) return <p className="text-center">Chargement...</p>;
+  if (loading) return <div className="p-20 text-center animate-pulse text-[#FFB930] font-black font-outfit bg-[#24224A] min-h-screen">CHARGEMENT...</div>;
 
   return (
-    <div className="p-6 max-w-lg mx-auto">
-      <h2 className="text-2xl font-bold mb-6">Modifier Zone</h2>
-      <form onSubmit={handleSubmit} className="space-y-4">
-        {/* ✅ Sélection pays */}
-        <label className="block mb-1 text-sm font-medium">Pays</label>
-        <select
-          name="country"
-          value={zone.country}
-          onChange={handleChange}
-          className="w-full border p-2 rounded"
-          required
-        >
-          <option value="">-- Sélectionner un pays --</option>
-          {countries.map((c) => (
-            <option key={c.id} value={c.name}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+    <div className="bg-[#24224A] min-h-screen p-8 font-outfit text-white">
+      <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-white/70 hover:text-[#FFB930] font-bold mb-8 transition-colors">
+        <HiOutlineArrowLeft size={20} /> Retour
+      </button>
 
-        <label className="block mb-1 text-sm font-medium">Ville</label>
-        <input
-          name="city"
-          value={zone.city}
-          onChange={handleChange}
-          placeholder="Nom de la ville"
-          className="w-full border p-2 rounded"
-          required
-        />
-
-        <div className="flex justify-between">
-          <button
-            type="button"
-            onClick={() => navigate("/admin-dashboard/zones")}
-            className="px-4 py-2 bg-gray-500 text-white rounded"
-          >
-            Annuler
-          </button>
-          <button
-            type="submit"
-            className="px-4 py-2 bg-red-500 text-white rounded"
-          >
-            Sauvegarder
-          </button>
+      <div className="max-w-xl mx-auto bg-white/5 rounded-[2.5rem] border border-white/10 p-10">
+        <div className="flex flex-col items-center mb-10 text-center">
+          <div className="w-16 h-16 bg-[#C54897]/20 text-[#C54897] rounded-2xl flex items-center justify-center mb-4">
+            <HiOutlinePencilSquare size={32} />
+          </div>
+          <h2 className="text-3xl font-extrabold text-[#FFB930]">Modifier la Zone</h2>
         </div>
-      </form>
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-white/70 ml-1 flex items-center gap-2">
+              <HiOutlineGlobeEuropeAfrica className="text-[#C54897]"/> Pays d'opération
+            </label>
+            <select
+              name="country"
+              value={zone.country}
+              onChange={handleChange}
+              className="w-full bg-white/10 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-[#C54897]/50 outline-none font-bold text-white"
+              required
+            >
+              <option value="" className="text-[#24224A]">-- Sélectionner un pays --</option>
+              {countries.map((c) => (
+                <option key={c.id} value={c.name} className="text-[#24224A]">{c.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-sm font-bold text-white/70 ml-1 flex items-center gap-2">
+              <HiOutlineMapPin className="text-[#C54897]"/> Ville / Commune
+            </label>
+            <input
+              name="city"
+              value={zone.city}
+              onChange={handleChange}
+              placeholder="Nom de la ville"
+              className="w-full bg-white/10 border-none rounded-2xl py-4 px-6 focus:ring-2 focus:ring-[#C54897]/50 outline-none font-medium text-white placeholder-white/20"
+              required
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4 pt-4">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              className="w-full bg-white/5 text-white/50 font-bold py-4 rounded-2xl hover:bg-white/10 transition-all border border-white/5"
+            >
+              Annuler
+            </button>
+            <button
+              type="submit"
+              className="w-full bg-[#7CB888] text-white font-bold py-4 rounded-2xl shadow-lg hover:bg-[#689c73] transition-all"
+            >
+              Sauvegarder
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 };

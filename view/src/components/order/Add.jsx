@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import axios from "axios";
-import { FaArrowLeft } from "react-icons/fa";
+import { HiOutlineArrowLeft, HiOutlineUser, HiOutlineShoppingBag, HiOutlineTrash, HiOutlinePlus, HiOutlineCheckCircle } from "react-icons/hi2";
 import { useNavigate } from "react-router-dom";
 
 const AddOrder = () => {
@@ -18,7 +18,6 @@ const AddOrder = () => {
         const res = await axios.get("http://localhost:3000/api/users", {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         });
-
         if (res.data.success) {
           const customerUsers = res.data.Users.filter((u) => u.role === "customer");
           setCustomers(customerUsers);
@@ -37,7 +36,6 @@ const AddOrder = () => {
         const response = await axios.get("http://localhost:3000/api/products", {
           headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
         });
-
         if (response.data.success) {
           const data = response.data.products.map((product) => ({
             id: product.id,
@@ -78,13 +76,8 @@ const AddOrder = () => {
   // 📌 Soumettre la commande
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    if (!selectedCustomer) {
-      return alert("⚠️ Veuillez sélectionner un client");
-    }
-    if (cart.length === 0) {
-      return alert("⚠️ Veuillez ajouter au moins un produit");
-    }
+    if (!selectedCustomer) return alert("⚠️ Veuillez sélectionner un client");
+    if (cart.length === 0) return alert("⚠️ Veuillez ajouter au moins un produit");
 
     setLoading(true);
     try {
@@ -112,114 +105,103 @@ const AddOrder = () => {
   };
 
   return (
-    <div className="bg-sky-100 w-full min-h-screen pt-2 pb-20 p-6 rounded-md font-outfit">
-      <button
-        onClick={() => window.history.back()}
-        className="m-5 flex text-xl items-center text-[#ef4444] hover:text-[#450a0a] mb-4"
-      >
-        <FaArrowLeft size={20} className="mr-2" />
-        Retour
+    <div className="bg-[#f8fafc] min-h-full p-8 font-outfit">
+      <button onClick={() => navigate(-1)} className="flex items-center gap-2 text-gray-500 hover:text-[#7c3aed] font-bold mb-8 transition-colors">
+        <HiOutlineArrowLeft size={20} /> Retour
       </button>
 
-      <form
-        className="max-w-4xl shadow-2xl mx-auto bg-white p-8 rounded-xl w-[90%] font-outfit mb-2"
-        onSubmit={handleSubmit}
-      >
-        <h2 className="text-2xl font-bold mb-6">Ajouter une Nouvelle Commande</h2>
-
-        {/* Sélection client */}
-        <div className="mb-6">
-          <label className="block mb-2 font-semibold">Sélectionner un client</label>
-          <select
-            value={selectedCustomer}
-            onChange={(e) => setSelectedCustomer(e.target.value)}
-            className="p-2 border rounded-md w-full"
-            required
-          >
-            <option value="">-- Choisir un client --</option>
-            {customers.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.firstname} {c.name} ({c.email})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* Liste des produits */}
-        <h3 className="text-xl font-semibold mb-4">Produits disponibles</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
-          {products.map((p) => (
-            <div
-              key={p.id}
-              className="p-4 border rounded-md shadow-md bg-gray-50 flex justify-between items-center"
-            >
-              <div>
-                <p className="font-bold">{p.name}</p>
-                <p className="text-sm text-gray-600">Prix : {p.price} FCFA</p>
-                <p className="text-sm text-gray-500">Vendeur : {p.seller}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => addToCart(p)}
-                className="bg-green-500 hover:bg-green-700 text-white px-3 py-1 rounded-md"
-              >
-                Ajouter
-              </button>
-            </div>
-          ))}
-        </div>
-
-        {/* Panier */}
-        <h3 className="text-xl font-semibold mb-4">Panier</h3>
-        {cart.length === 0 ? (
-          <p className="text-gray-500">Aucun produit sélectionné</p>
-        ) : (
-          <table className="w-full border-collapse border">
-            <thead>
-              <tr className="bg-gray-200">
-                <th className="border p-2">Produit</th>
-                <th className="border p-2">Quantité</th>
-                <th className="border p-2">Prix</th>
-                <th className="border p-2">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cart.map((item) => (
-                <tr key={item.product_id}>
-                  <td className="border p-2">{item.name}</td>
-                  <td className="border p-2">
-                    <input
-                      type="number"
-                      value={item.quantite}
-                      min="1"
-                      onChange={(e) => updateQuantity(item.product_id, e.target.value)}
-                      className="w-16 border rounded-md text-center"
-                    />
-                  </td>
-                  <td className="border p-2">{item.price * item.quantite} FCFA</td>
-                  <td className="border p-2 text-center">
-                    <button
-                      type="button"
-                      onClick={() => removeFromCart(item.product_id)}
-                      className="bg-red-500 hover:bg-red-700 text-white px-3 py-1 rounded-md"
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 max-w-7xl mx-auto">
+        {/* Colonne Gauche : Client et Panier */}
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white p-8 rounded-[2.5rem] shadow-sm border border-gray-100">
+            <h2 className="text-2xl font-extrabold text-[#1e293b] mb-8 flex items-center gap-3">
+                <HiOutlineShoppingBag className="text-[#7c3aed]" /> Nouvelle Expédition
+            </h2>
+            
+            <div className="space-y-2 mb-8">
+                <label className="text-sm font-bold text-gray-400 uppercase ml-1">Sélectionner le Client</label>
+                <div className="relative">
+                    <HiOutlineUser className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <select 
+                        value={selectedCustomer} 
+                        onChange={(e) => setSelectedCustomer(e.target.value)} 
+                        className="w-full bg-[#f0f5ff] border-none rounded-2xl py-4 pl-12 pr-6 focus:ring-2 focus:ring-[#7c3aed]/20 outline-none appearance-none"
+                        required
                     >
-                      Supprimer
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                        <option value="">-- Choisir un client --</option>
+                        {customers.map((c) => (
+                            <option key={c.id} value={c.id}>{c.firstname} {c.name} ({c.email})</option>
+                        ))}
+                    </select>
+                </div>
+            </div>
 
-        {/* Bouton submit */}
-        <button
-          type="submit"
-          className="w-full mt-5 bg-[#ef4444] hover:bg-[#450a0a] text-white font-bold py-2 px-4 rounded-md"
-        >
-          {loading ? "Création en cours..." : "Créer la Commande"}
-        </button>
-      </form>
+            <h3 className="font-bold text-[#1e293b] mb-4">Articles dans la commande</h3>
+            {cart.length === 0 ? (
+              <div className="py-12 border-2 border-dashed border-gray-100 rounded-[2rem] text-center text-gray-400">
+                Votre panier est vide. Sélectionnez des produits à droite.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {cart.map((item) => (
+                  <div key={item.product_id} className="flex items-center justify-between p-4 bg-[#f8fafc] rounded-2xl border border-gray-50">
+                    <div className="flex-1">
+                      <p className="font-bold text-[#1e293b]">{item.name}</p>
+                      <p className="text-sm text-[#7c3aed] font-bold">{item.price * item.quantite} FCFA</p>
+                    </div>
+                    <div className="flex items-center gap-6">
+                      <div className="flex items-center bg-white rounded-xl border border-gray-200 p-1">
+                        <input
+                            type="number"
+                            value={item.quantite}
+                            min="1"
+                            onChange={(e) => updateQuantity(item.product_id, e.target.value)}
+                            className="w-12 text-center font-bold text-[#1e293b] outline-none"
+                        />
+                      </div>
+                      <button onClick={() => removeFromCart(item.product_id)} className="p-2 text-red-400 hover:bg-red-50 rounded-xl transition-colors">
+                        <HiOutlineTrash size={20} />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Colonne Droite : Catalogue */}
+        <div className="space-y-6">
+          <div className="bg-white p-6 rounded-[2.5rem] shadow-sm border border-gray-100 h-[650px] flex flex-col">
+            <h3 className="font-bold text-[#1e293b] mb-4 px-2">Produits disponibles</h3>
+            <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-3">
+                {products.map((p) => (
+                    <div key={p.id} className="p-4 border border-gray-50 bg-[#f8fafc] rounded-2xl hover:border-purple-200 transition-all group">
+                        <p className="font-bold text-sm text-[#1e293b]">{p.name}</p>
+                        <p className="text-[10px] text-gray-400 uppercase font-bold mt-1">Vendeur: {p.seller}</p>
+                        <div className="flex justify-between items-center mt-3">
+                            <span className="text-[#7c3aed] font-black">{p.price} <span className="text-[10px]">FCFA</span></span>
+                            <button 
+                                onClick={() => addToCart(p)}
+                                className="p-2 bg-white text-[#7c3aed] rounded-lg shadow-sm group-hover:bg-[#7c3aed] group-hover:text-white transition-all"
+                            >
+                                <HiOutlinePlus size={18} />
+                            </button>
+                        </div>
+                    </div>
+                ))}
+            </div>
+            
+            <button
+                onClick={handleSubmit}
+                disabled={loading}
+                className="w-full mt-6 bg-[#7c3aed] hover:bg-[#6d28d9] text-white font-bold py-4 rounded-2xl shadow-lg shadow-purple-500/20 transition-all active:scale-[0.98] flex items-center justify-center gap-2"
+            >
+                {loading ? "Traitement..." : <><HiOutlineCheckCircle size={22}/> Valider la Commande</>}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

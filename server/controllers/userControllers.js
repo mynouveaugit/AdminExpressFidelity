@@ -8,7 +8,8 @@ import Pickup from "../models/users/agencyModel.js";
 import Country from "../models/users/Country.js";
 import bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
-
+import PartnerFreelancer from '../models/partner/PartnerFreelancerModel.js';
+import db from '../db/db.js';
 
 import axios from "axios";
 import FormData from "form-data";
@@ -200,305 +201,310 @@ export const getAllUsers = async (req, res) => {
 };
 
 export const createUser = async (req, res) => {
-  let userId = null; // pour rollback si besoin
+  let userId = null;
+  let autoCreatedPartnerId = null; 
+
   try {
     const {
       name,
       firstname,
       email,
       number,
-      address,
       country,
       city,
+      quartier, // ✅ Nouveau champ
       password,
       role,
+      // Champs Seller
       store_name,
+      type_boutique,         // ✅ Nouveau champ
+      ramassage,             // ✅ Nouveau champ
+      indication_ramassage,  // ✅ Nouveau champ
+      // Champs Delivery
       caution,
+      statut,
+      nom_entreprise,
+      id_vehicule,
+      id_zone_base,
+      id_zone_couverte,
+      partner_id,
+      latitude,
+      longitude,
       niveau_fiabilite
     } = req.body;
-    console.log("Données reçues pour création utilisateur :", req.body);
 
+    console.log("🚀 Tentative de création utilisateur :", req.body);
 
-    
     const imageFile = req.files?.image?.[0];
     const cniFile = req.files?.cni?.[0];
 
-    if (!name || !firstname || !email || !number || !address || !country || !city || !password || !role) {
-      return res.status(400).json({ success: false, code: "MISSING_FIELDS", error: "Champs de base manquants" });
+    // ✅ L'adresse n'est plus demandée au frontend, on vérifie 'quartier'
+    if (!name || !firstname || !email || !number || !country || !city || !quartier || !password || !role) {
+      return res.status(400).json({ success: false, code: "MISSING_FIELDS", error: "Champs de base manquants (incluant quartier, ville, pays)" });
     }
+    console.log("✅ Champs de base reçus, validation en cours...");
 
-    // Vérification user existant
+    // 1. Vérification user existant
     const existing = await new Promise((resolve, reject) => {
       User.findByEmailOrNumber(email, (err, result) => {
         if (err) reject(err);
-        resolve(result.length > 0 ? result[0] : null);
+        resolve(result && result.length > 0 ? result[0] : null);
       });
     });
     if (existing) {
       return res.status(400).json({ success: false, code: "USER_EXISTS", error: "Email ou numéro déjà utilisé" });
     }
- // ✅ Vérification via LocationIQ
-    const locationCheck = await validateLocation(country, city, address);
-    if (!locationCheck.success) {
-      return res.status(400).json(locationCheck);
-    }
-const { normalizedAddress, normalizedCity, normalizedCountry } = locationCheck;
 
-// Exemple : les utiliser dans ton insert / update
-const finalCountry = normalizedCountry;
-const finalCity = normalizedCity;
-const finalAddress = normalizedAddress;
+    // ✅ 2. Construction et Validation Location
+    const fullAddress = `${quartier}, ${city}, ${country}`; // Fabrication de l'adresse
+    const locationCheck = await validateLocation(country, city, fullAddress);
+    if (!locationCheck.success) return res.status(400).json(locationCheck);
+    const { normalizedAddress, normalizedCity, normalizedCountry } = locationCheck;
 
-    // Vérification numéro de téléphone
-const phoneCheck = validatePhoneNumber(number, country);
-if (!phoneCheck.valid) {
-  return res.status(400).json({
-    success: false,
-    code: "INVALID_PHONE_NUMBER",
-    error: phoneCheck.error
-  });
-}
+    // 3. Validation téléphone
+    const phoneCheck = validatePhoneNumber(number, country);
+    if (!phoneCheck.valid) return res.status(400).json({ success: false, error: phoneCheck.error });
 
-    // Upload image profil (optionnel)
+    // 4. Image de profil
     let profileUrl = null;
     if (imageFile) {
-      try {
-        const fd = new FormData();
-        fd.append("image", imageFile.buffer.toString("base64"));
-        const uploadRes = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fd, {
-          headers: fd.getHeaders(),
-          timeout: 10000 // 10s pour éviter blocage
-        });
-        profileUrl = uploadRes.data.data.url;
-      } catch (uploadErr) {
-        return res.status(502).json({
-          success: false,
-          code: "IMG_UPLOAD_FAILED",
-          error: "Échec de l'upload de l'image (imgbb). Réessayez."
-        });
-      }
+      const fd = new FormData();
+      fd.append("image", imageFile.buffer.toString("base64"));
+      const uploadRes = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fd, {
+        headers: fd.getHeaders()
+      });
+      profileUrl = uploadRes.data.data.url;
     }
 
-
-    // Création User principal
+    // 5. Création User
     const formattedPhoneNumber = number.startsWith('+') ? number : `+${number}`;
     userId = uuidv4();
-    const newUser = await User.create({
+// Dans createUser()
+
+    await User.create({
       id: userId,
       name,
       firstname,
       email,
       phone_number: formattedPhoneNumber,
-      address:finalAddress,
-      country:finalCountry,
-      city:finalCity,
+      address: normalizedAddress,
+      country: normalizedCountry,
+      city: normalizedCity,
+      quartier: quartier,
       password,
       image: profileUrl,
-      role
+      role,
+      status: 'active' // 👈 Ajoutez cette ligne si votre fonction create le supporte, sinon la base de données s'en charge si elle a un DEFAULT 'active'.
     });
 
-    // Création entité spécifique
+    // 6. Entités spécifiques
     try {
       switch (role) {
         case "seller":
-          if (!store_name) throw new Error("Nom de boutique obligatoire");
-          await Seller.create({ user_id: userId, store_name });
+          // ✅ Intégration des nouveaux champs pour le vendeur
+          await Seller.create({ 
+            user_id: userId, 
+            store_name,
+            type_boutique,
+            ramassage: (ramassage === 'true' || ramassage === true) ? 1 : 0,
+            indication_ramassage
+          });
           break;
+
         case "delivery":
-  if (!cniFile) throw new Error("La CNI est obligatoire");
+          if (!cniFile) throw new Error("CNI manquante");
 
-  const { partner_id, nomVehicule, latitude, longitude } = req.body;
-  if (!partner_id) throw new Error("Le partenaire est obligatoire pour un livreur");
+          // Upload CNI
+          let cniUrl = null;
+          const fdCni = new FormData();
+          fdCni.append("image", cniFile.buffer.toString("base64"));
+          const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
+            headers: fdCni.getHeaders()
+          });
+          cniUrl = uploadCni.data.data.url;
 
-  const partner = await DeliveryPartner.getByIdAsync(partner_id);
-  if (!partner) throw new Error("Partenaire introuvable");
+          let finalPartnerId = partner_id;
 
-  const finalCaution = caution || 10000;
-  const defaultFiabilite = 0.3;
+          if (statut === "Freelance") {
+            const partnerName = nom_entreprise || `${firstname} ${name}`;
+            
+            // Création du Partenaire Parent
+            const newPartner = await new Promise((resolve, reject) => {
+              DeliveryPartner.create({
+                nom_partner: partnerName,
+                success_rate: 0.3,
+                deadline: 0.3,
+                type_partner: "freelancer"
+              }, (err, partner) => {
+                if (err) reject(err);
+                else resolve(partner);
+              });
+            });
 
-  // 🚀 AJOUT DE LA LOGIQUE D'UPLOAD CNI
-  let cniUrl = null;
-  try {
-    const fdCni = new FormData();
-    fdCni.append("image", cniFile.buffer.toString("base64"));
-    const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
-      headers: fdCni.getHeaders(),
-      timeout: 15000
-    });
-    cniUrl = uploadCni.data.data.url;
-  } catch (uploadErr) {
-    console.error("Erreur upload CNI:", uploadErr);
-    throw new Error("Échec de l'upload de la CNI vers ImgBB");
-  }
+            autoCreatedPartnerId = newPartner.id_partner;
 
-  // ✅ Maintenant cniUrl est bien défini
-  await Delivery.create({
-    user_id: userId,
-    cni: cniUrl,
-    caution: finalCaution,
-    niveau_fiabilite: defaultFiabilite,
-    partner_id,
-    nomVehicule,
-    latitude: latitude || null,
-    longitude: longitude || null
-  });
-  break;
+            await new Promise((resolve, reject) => {
+              PartnerFreelancer.create({
+                id_freelancer: userId,
+                id_partner: autoCreatedPartnerId,
+                id_vehicule: id_vehicule,
+                adresse_structure: normalizedAddress,
+                contact_structure: formattedPhoneNumber,          
+              }, (err) => {
+                if (err) reject(err);
+                else resolve();
+              });
+            });
 
-        case "manager":
-          await Manager.create({ user_id: userId });
+            finalPartnerId = autoCreatedPartnerId;
+          }
+
+          await Delivery.create({
+            user_id: userId,
+            cni: cniUrl,
+            caution: caution > 10000 ? caution : 10000,
+            niveau_fiabilite: niveau_fiabilite || 0.3,
+            partner_id: finalPartnerId,
+            statut,
+            nom_entreprise: (nom_entreprise && nom_entreprise !== '') ? nom_entreprise : `${firstname} ${name}`,
+            id_vehicule,
+            id_zone_base,
+            id_zone_couverte,
+            latitude: latitude || null,
+            longitude: longitude || null
+          });
           break;
 
-        case "pickup":
-          await Pickup.create({ user_id: userId });
+        case "manager": await Manager.create({ user_id: userId }); break;
+        case "customer": await Client.create({ user_id: userId }); break;
+        case "admin": await Admin.create({ user_id: userId }); break;
+        case "agency": 
+          await Agency.create({
+            user_id: userId,
+            can_pickup: req.body.can_pickup === "true",
+            can_receive: req.body.can_receive === "true",
+            latitude: req.body.latitude || null,
+            longitude: req.body.longitude || null
+          });
           break;
-
-        case "customer":
-          await Client.create({ user_id: userId });
-          break;
-
-        case "admin":
-          await Admin.create({ user_id: userId });
-          break;
-        case "agency":await Agency.create({
-    user_id: userId,
-    can_pickup: req.body.can_pickup === "true",
-    can_receive: req.body.can_receive === "true",
-    opening_hours: undefined, // prend le defaultOpeningHours
-    latitude: req.body.latitude || null,
-    longitude: req.body.longitude || null
-  });
-  break;
-
-
-        default:
-          throw new Error("Rôle invalide");
       }
     } catch (childErr) {
-      // rollback si erreur enfant
-      if (userId) {
-        await User.deleteById(userId);
-      }
-      return res.status(400).json({
-        success: false,
-        code: "CHILD_CREATION_FAILED",
-        error: childErr.message || "Erreur lors de la création de l'entité enfant"
-      });
+      if (userId) await User.deleteById(userId);
+      if (autoCreatedPartnerId) await DeliveryPartner.delete(autoCreatedPartnerId, () => {});
+      throw childErr;
     }
 
-    // ✅ Tout OK
-    res.status(201).json({
-      success: true,
-      message: "Utilisateur créé avec succès",
-      user: { ...newUser, store_name, caution, niveau_fiabilite }
-    });
+    res.status(201).json({ success: true, message: "Utilisateur créé avec succès ✅" });
 
   } catch (err) {
-    console.error("Erreur création utilisateur :", err);
-    if (userId) {
-      await User.deleteById(userId); // rollback si crash général
-    }
-    res.status(500).json({
-      success: false,
-      code: "UNKNOWN_ERROR",
-      error: err.message || "Erreur serveur"
-    });
+    console.error("❌ Erreur :", err.message);
+    if (userId) await User.deleteById(userId);
+    res.status(500).json({ success: false, error: err.message });
   }
 };
 
-
 export const updateUser = async (req, res) => {
   const { id } = req.params;
+  
   try {
     const {
       name,
       firstname,
       email,
-      phone_number, // Ce qui vient du body
-      address,
+      phone_number,
       country,
       city,
+      quartier, // ✅ Nouveau champ
       password,
       role,
+      // Champs Seller
       store_name,
+      type_boutique,         // ✅ Nouveau champ
+      ramassage,             // ✅ Nouveau champ
+      indication_ramassage,  // ✅ Nouveau champ
+      // Champs Delivery
       caution,
-      niveau_fiabilite
+      niveau_fiabilite,
+      statut,
+      nom_entreprise,
+      id_vehicule,
+      id_zone_base,
+      id_zone_couverte
     } = req.body;
 
-    // 1️⃣ CHANGEZ ICI : Utilisez 'let' au lieu de 'const'
-    let finalNumber = phone_number || ""; 
-
-    console.log("ID utilisateur à mettre à jour :", id);
-    
     const existingUser = await new Promise((resolve, reject) => {
       User.findById(id, (err, result) => {
         if (err) reject(err);
-        resolve(result.length > 0 ? result[0] : null);
+        resolve(result && result.length > 0 ? result[0] : null);
       });
     });
 
-    if (!existingUser) {
-      return res.status(404).json({ success: false, error: "Utilisateur introuvable" });
+    if (!existingUser) return res.status(404).json({ success: false, error: "Utilisateur introuvable" });
+
+    // Mot de passe
+    let hashedPassword = null;
+    if (password && password.trim().length > 0) {
+      const salt = await bcrypt.genSalt(10);
+      hashedPassword = await bcrypt.hash(password, salt);
     }
 
-    // ✅ Vérification via LocationIQ
-    const locationCheck = await validateLocation(country, city, address);
-    if (!locationCheck.success) {
-      return res.status(400).json(locationCheck);
-    }
-    const { normalizedAddress, normalizedCity, normalizedCountry } = locationCheck;
+    // ✅ Construction de l'adresse complète avec fallback sur les données existantes
+    const finalCountry = country || existingUser.country;
+    const finalCity = city || existingUser.city;
+    const finalQuartier = quartier || existingUser.quartier;
+    const fullAddress = `${finalQuartier}, ${finalCity}, ${finalCountry}`;
 
-   // 2️⃣ CORRECTION DU NUMÉRO : Nettoyage et ajout du +
-if (finalNumber) {
-  // On enlève les espaces vides au début/fin et on s'assure que c'est une chaîne
-  finalNumber = finalNumber.toString().trim();
-  
-  if (!finalNumber.startsWith('+')) {
-    finalNumber = `+${finalNumber}`;
-  }
-}
+    // Localisation
+    const locationCheck = await validateLocation(finalCountry, finalCity, fullAddress);
+    const { normalizedAddress, normalizedCity, normalizedCountry } = locationCheck.success 
+      ? locationCheck 
+      : { normalizedAddress: fullAddress, normalizedCity: finalCity, normalizedCountry: finalCountry };
 
-    // Vérification numéro de téléphone
-    const phoneCheck = validatePhoneNumber(finalNumber, country);
-    if (!phoneCheck.valid) {
-      return res.status(400).json({
-        success: false,
-        code: "INVALID_PHONE_NUMBER",
-        error: phoneCheck.error
-      });
-    }
+    // Téléphone
+    let finalNumber = phone_number || existingUser.phone_number;
+    if (finalNumber && !finalNumber.startsWith('+')) finalNumber = `+${finalNumber}`;
 
-    // Gestion image profil (ImgBB)
+    // Image Profil
     const imageFile = req.files?.image?.[0];
     let profileUrl = existingUser.image;
     if (imageFile) {
       const fd = new FormData();
       fd.append("image", imageFile.buffer.toString("base64"));
       const uploadRes = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fd, {
-        headers: fd.getHeaders(),
-        timeout: 10000
+        headers: fd.getHeaders()
       });
       profileUrl = uploadRes.data.data.url;
     }
 
-    // ✅ Update user de base
-    await User.updateById(id, {
-      name,
-      firstname,
-      email,
-      phone_number: finalNumber, // On passe le numéro corrigé
+    // Update Table Users
+    const userUpdateData = {
+      name, 
+      firstname, 
+      email, 
+      phone_number: finalNumber,
       address: normalizedAddress,
       country: normalizedCountry,
       city: normalizedCity,
-      ...(password && { password }),
+      quartier: finalQuartier, // ✅ Mise à jour du quartier
       image: profileUrl,
       role
-    });
+    };
+    if (hashedPassword) userUpdateData.password = hashedPassword;
+    await User.updateById(id, userUpdateData);
 
-    // ✅ Update entité spécifique
+    // Update Entités Enfants
     switch (role) {
       case "seller":
-        if (store_name) {
-          await Seller.updateByUserId({ user_id: id, store_name });
+        // ✅ Mise à jour dynamique des champs du vendeur
+        const sellerUpdateData = {};
+        if (store_name !== undefined) sellerUpdateData.store_name = store_name;
+        if (type_boutique !== undefined) sellerUpdateData.type_boutique = type_boutique;
+        if (ramassage !== undefined) sellerUpdateData.ramassage = (ramassage === 'true' || ramassage === true) ? 1 : 0;
+        if (indication_ramassage !== undefined) sellerUpdateData.indication_ramassage = indication_ramassage;
+
+        if (Object.keys(sellerUpdateData).length > 0) {
+          // Correction de l'appel pour correspondre à ton modèle: updateByUserId(id, data)
+          await Seller.updateByUserId(id, sellerUpdateData);
         }
         break;
 
@@ -509,18 +515,20 @@ if (finalNumber) {
           const fdCni = new FormData();
           fdCni.append("image", cniFile.buffer.toString("base64"));
           const uploadCni = await axios.post(`https://api.imgbb.com/1/upload?key=${imgbbAPIKey}`, fdCni, {
-            headers: fdCni.getHeaders(),
-            timeout: 10000
+            headers: fdCni.getHeaders()
           });
           cniUrl = uploadCni.data.data.url;
         }
 
-        await Delivery.updateByUserId({
-          user_id: id,
+        await Delivery.updateByUserId(id, {
           ...(cniUrl && { cni: cniUrl }),
-          ...(caution && { caution }),
-          ...(niveau_fiabilite && { niveau_fiabilite }),
-          ...(req.body.nomVehicule && { nomVehicule: req.body.nomVehicule }),
+          caution,
+          niveau_fiabilite,
+          statut,
+          nom_entreprise: statut === 'Freelance' ? null : nom_entreprise,
+          id_vehicule,
+          id_zone_base,
+          id_zone_couverte,
           latitude: req.body.latitude || null,
           longitude: req.body.longitude || null
         });
@@ -528,23 +536,28 @@ if (finalNumber) {
 
       case "agency":
         await Agency.updateByUserId(id, {
-          can_pickup: req.body.can_pickup === "true",
-          can_receive: req.body.can_receive === "true",
+          can_pickup: req.body.can_pickup === "true" || req.body.can_pickup === true,
+          can_receive: req.body.can_receive === "true" || req.body.can_receive === true,
           latitude: req.body.latitude || null,
-          longitude: req.body.longitude || null,
-          opening_hours: req.body.opening_hours ? JSON.parse(req.body.opening_hours) : undefined
+          longitude: req.body.longitude || null
         });
         break;
     }
 
-    res.json({ success: true, message: "Utilisateur mis à jour avec succès" });
+    // Notifications Socket
+    if (hashedPassword) {
+      req.io.to(`user_${id}`).emit('force_logout', { message: "Sécurité : Mot de passe modifié." });
+    } else {
+      req.io.to(`user_${id}`).emit('user_updated', { message: "Profil mis à jour" });
+    }
+
+    res.json({ success: true, message: "Utilisateur mis à jour avec succès ✅" });
+
   } catch (err) {
-    console.error("Erreur updateUser :", err);
-    res.status(500).json({ success: false, error: err.message || "Erreur serveur" });
+    console.error("Erreur update :", err);
+    res.status(500).json({ success: false, error: err.message });
   }
 };
-
-
 
 export const getUserById = (req, res) => {
   const { id } = req.params;
@@ -781,7 +794,7 @@ export const deleteUser = async (req, res) => {
   const { id } = req.params;
 
   try {
-    // 1️⃣ Vérifier si l'utilisateur est un manager avant de supprimer
+    // 1️⃣ Vérifier si l'utilisateur existe
     const userData = await new Promise((resolve, reject) => {
       User.findById(id, (err, result) => {
         if (err) return reject(err);
@@ -790,11 +803,11 @@ export const deleteUser = async (req, res) => {
     });
 
     if (!userData) {
-      return res.status(404).json({ error: "Utilisateur introuvable" });
+      return res.status(404).json({ success: false, error: "Utilisateur introuvable" });
     }
 
+    // 2️⃣ Vérifications spécifiques au rôle "manager"
     if (userData.role === "manager") {
-      // 2️⃣ Récupérer son enregistrement dans managers
       const managerData = await new Promise((resolve, reject) => {
         Manager.findByUserId(id, (err, result) => {
           if (err) return reject(err);
@@ -803,29 +816,27 @@ export const deleteUser = async (req, res) => {
       });
 
       if (!managerData) {
-        return res.status(404).json({ error: "Manager introuvable pour cet utilisateur" });
+        return res.status(404).json({ success: false, error: "Manager introuvable pour cet utilisateur" });
       }
 
       // 3️⃣ Vérifier s'il est lié à un manual_partner
       if (managerData.manual_partner_id) {
         return res.status(400).json({
-          error: "Impossible de supprimer cet utilisateur : il est lié à un partenaire manual. Supprimez d'abord le partenaire."
+          success: false,
+          error: "Impossible de supprimer cet utilisateur : il est lié à un partenaire manuel. Supprimez d'abord le partenaire."
         });
       }
     }
 
-    // 4️⃣ Si pas manager lié, on peut supprimer
-    User.deleteById(id, (err, result) => {
-      if (err) {
-        console.error("Erreur suppression user :", err);
-        return res.status(500).json({ error: "Erreur serveur lors de la suppression" });
-      }
-      res.json({ message: "Utilisateur supprimé avec succès", result });
-    });
+    // 4️⃣ SUPPRESSION EFFECTIVE (Correction ici : on utilise await)
+    const result = await User.deleteById(id);
+    
+    // On renvoie ENFIN la réponse au frontend !
+    return res.json({ success: true, message: "Utilisateur supprimé avec succès", result });
 
   } catch (err) {
     console.error("Erreur deleteUser:", err);
-    res.status(500).json({ error: "Erreur serveur" });
+    return res.status(500).json({ success: false, error: "Erreur serveur lors de la suppression" });
   }
 };
 
@@ -852,6 +863,7 @@ export const updatePassword = async (req, res) => {
   const { oldPassword, newPassword } = req.body;
 
   try {
+    console.log(`Tentative de mise à jour du mot de passe pour l'utilisateur ID: ${id}`);
     // 1. Récupérer l'utilisateur pour vérifier l'ancien mot de passe
     const user = await new Promise((resolve, reject) => {
       User.findById(id, (err, result) => {
@@ -882,12 +894,169 @@ export const updatePassword = async (req, res) => {
 };
 
 
+export const updateDeliveryProfile = async (req, res) => {
+  const { id } = req.params; // user_id
+  const data = req.body;
+
+  try {
+    // 1. Mise à jour Identité (Nom, Prénom, Email, Ville, etc.)
+    await User.updateById(id, {
+      name: data.name,
+      firstname: data.firstname,
+      email: data.email,
+      phone_number: data.phone_number,
+      city: data.city,
+      address: data.address
+    });
+
+    // 2. Mise à jour Logistique (Caution, Fiabilité, Véhicule, CNI)
+    // On gère le nom_entreprise automatique pour les Freelances
+    const finalNomEntreprise = data.statut === "Freelance" 
+      ? (data.nom_entreprise || `${data.firstname} ${data.name}`)
+      : data.nom_entreprise;
+
+    await Delivery.updateByUserId(id, {
+      caution: data.caution,
+      niveau_fiabilite: data.niveau_fiabilite,
+      id_vehicule: data.id_vehicule,
+      id_zone_base: data.id_zone_base,
+      nom_entreprise: finalNomEntreprise,
+      statut: data.statut
+    });
+
+    res.json({ success: true, message: "✅ Profil livreur mis à jour" });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+};
 
 
 
+export const getSellers = async (req, res) => {
+  try {
+    // Requête SQL optimisée : Jointure entre users, sellers et task_delivery
+    const sql = `
+      SELECT 
+        u.id, 
+        u.firstname, 
+        u.name AS lastname, 
+        u.phone_number AS telephone,
+        u.city, 
+        u.country, 
+        u.quartier, 
+        u.address,
+        u.status,
+        s.store_name, 
+        s.type_boutique AS shop_type,
+        COUNT(td.id_task_delivery) AS total_orders,
+        MAX(td.created_at) AS last_delivery_date
+      FROM users u
+      INNER JOIN sellers s ON u.id = s.user_id
+      LEFT JOIN task_delivery td ON u.id = td.id_pickup
+      WHERE u.role = 'seller'
+      GROUP BY 
+        u.id, u.firstname, u.name, u.phone_number, 
+        u.city, u.country, u.quartier, u.address, 
+        s.store_name, s.type_boutique
+    `;
+
+    db.query(sql, (err, results) => {
+      if (err) {
+        console.error("❌ Erreur SQL getSellers:", err);
+        return res.status(500).json({ success: false, error: 'Erreur serveur lors de la récupération des vendeurs' });
+      }
+      
+      // On renvoie les résultats formatés
+      res.json({ success: true, sellers: results });
+    });
+  } catch (err) {
+    console.error("❌ Erreur getSellers:", err);
+    res.status(500).json({ success: false, error: 'Erreur serveur' });
+  }
+};
 
 
+// Dans userControllers.js
+// N'oubliez pas d'importer db si ce n'est pas déjà fait : import db from '../db/db.js';
 
+export const getDeliveries = async (req, res) => {
+  try {
+    // Requête SQL optimisée avec jointures
+    const sql = `
+      SELECT 
+        u.id, 
+        u.firstname, 
+        u.name AS lastname, 
+        u.phone_number AS telephone,
+        u.city, 
+        u.country, 
+        u.image,
+        u.status,
+        l.statut,
+        l.nom_entreprise,
+        tv.NomVehicule AS vehicule,
+        COUNT(m.id_mission) AS total_deliveries
+      FROM users u
+      INNER JOIN livreurs l ON u.id = l.user_id
+      LEFT JOIN type_vehicule tv ON l.id_vehicule = tv.IdVehicule
+      LEFT JOIN mission m ON u.id = m.id_livreur
+      WHERE u.role = 'delivery'
+      GROUP BY 
+        u.id, u.firstname, u.name, u.phone_number, 
+        u.city, u.country, u.image, l.statut, 
+        l.nom_entreprise, tv.NomVehicule
+    `;
+
+    db.query(sql, (err, results) => {
+      if (err) {
+        console.error("❌ Erreur SQL getDeliveries:", err);
+        return res.status(500).json({ success: false, error: 'Erreur lors de la récupération des livreurs' });
+      }
+      
+      res.json({ success: true, deliveries: results });
+    });
+  } catch (err) {
+    console.error("❌ Erreur getDeliveries:", err);
+    res.status(500).json({ success: false, error: 'Erreur serveur' });
+  }
+};
+// Dans controllers/userControllers.js
+
+// Dans controllers/userControllers.js
+
+export const toggleUserStatus = async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    // On utilise la méthode du modèle pour basculer le statut
+    User.toggleStatus(id, (err, result) => {
+      if (err) {
+        console.error("❌ Erreur toggleUserStatus:", err);
+        return res.status(500).json({ success: false, error: "Erreur serveur lors du changement de statut" });
+      }
+
+      // ✅ NOUVEAU : Si le compte vient d'être DÉSACTIVÉ, on force la déconnexion via Socket
+      if (result.status === 'inactive') {
+        if (req.io) {
+          console.log(`🔒 Envoi du signal de déconnexion forcée à user_${id}`);
+          // On émet l'événement 'force_logout' uniquement dans la "room" de cet utilisateur
+          req.io.to(`user_${id}`).emit('force_logout', { 
+            message: "Votre compte a été désactivé par un administrateur." 
+          });
+        }
+      }
+
+      res.json({ 
+        success: true, 
+        message: `Utilisateur ${result.status === 'active' ? 'activé' : 'désactivé'} avec succès`,
+        newStatus: result.status 
+      });
+    });
+  } catch (err) {
+    console.error("Erreur toggleUserStatus:", err);
+    res.status(500).json({ success: false, error: "Erreur serveur" });
+  }
+};
 
 
 
